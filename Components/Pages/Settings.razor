@@ -1,0 +1,56 @@
+@page "/settings"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject IUserSettingsService SettingsService
+@inject IMessageService MessageService
+
+<PageTitle>Настройки</PageTitle>
+<section class="module-header"><span class="badge">Настройки</span><h1>Настройки аккаунта</h1></section>
+@if (!string.IsNullOrWhiteSpace(Message)) { <div class="skillswap-alert @(IsError ? "error" : "success")">@Message</div> }
+<div class="profile-grid">
+    <section class="card profile-panel">
+        <h2>Аккаунт</h2>
+        <p>Основную информацию изменяйте в <a href="/profile"><strong>профиле</strong></a>.</p>
+        <a class="btn btn-secondary" href="/Account/Manage/ChangePassword">Изменить пароль</a>
+    </section>
+    <section class="card profile-panel">
+        <h2>Интерфейс</h2>
+        <div class="form-group"><label>Тема</label><select class="form-control" @bind="Model.Theme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="system">Системная</option></select></div>
+    </section>
+    <section class="card profile-panel">
+        <h2>Приватность</h2>
+        <label class="form-check"><input type="checkbox" @bind="Model.ProfileVisible" /> Профиль виден другим авторизованным пользователям</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.PortfolioVisible" /> Портфолио видимо согласно элементам</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.ProfessionalLinksVisible" /> Показывать профессиональные ссылки</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.AllowMessages" /> Разрешить новые личные сообщения</label>
+    </section>
+    <section class="card profile-panel">
+        <h2>Уведомления</h2>
+        <label class="form-check"><input type="checkbox" @bind="Model.SkillSwapNotifications" /> Обмен навыками</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.ProjectNotifications" /> Проекты</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.CareerNotifications" /> Вакансии и отклики</label>
+        <label class="form-check"><input type="checkbox" @bind="Model.MessageNotifications" /> Личные сообщения</label>
+    </section>
+    <section class="card profile-panel">
+        <h2>Заблокированные пользователи</h2>
+        @if (Blocked.Count == 0) { <p>Список пуст.</p> } else { @foreach (var block in Blocked) { <div class="member-row"><strong>@block.Name</strong><button class="btn btn-secondary btn-small" type="button" @onclick="() => Unblock(block.Id)">Разблокировать</button></div> } }
+    </section>
+</div>
+<button class="btn btn-primary" type="button" @onclick="SaveAsync">Сохранить настройки</button>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private UserSettingsDto Model = new();
+    private List<(string Id,string Name)> Blocked = [];
+    private string? Message;
+    private bool IsError;
+    protected override async Task OnInitializedAsync(){var state=await AuthenticationStateTask;CurrentUserId=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;if(CurrentUserId is null)return;Model=await SettingsService.GetAsync(CurrentUserId);await ReloadBlocked();}
+    private async Task ReloadBlocked(){if(CurrentUserId is null)return;Blocked=(await SettingsService.GetBlockedUsersAsync(CurrentUserId)).ToList();}
+    private async Task SaveAsync(){if(CurrentUserId is null)return;try{await SettingsService.SaveAsync(CurrentUserId,Model);Message="Настройки сохранены.";IsError=false;}catch(Exception ex){Message=ex.Message;IsError=true;}}
+    private async Task Unblock(string id){if(CurrentUserId is null)return;await MessageService.UnblockAsync(CurrentUserId,id);await ReloadBlocked();}
+}

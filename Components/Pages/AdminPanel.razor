@@ -1,0 +1,376 @@
+@page "/admin"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize(Roles = "Admin")]
+@inject AuthenticationStateProvider Authentication
+@inject IAdminService AdminService
+@inject UserManager<SkillBridge.Data.ApplicationUser> UserManager
+@inject ILogger<AdminPanel> Logger
+
+<PageTitle>Административная панель</PageTitle>
+<section class="module-header teamfinder-header">
+    <div><span class="badge">Admin</span><h1>Административная панель</h1></div>
+</section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="skillswap-alert error" role="alert">@ErrorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="skillswap-alert success" role="status">@SuccessMessage</div>
+}
+<nav class="skillswap-tabs" aria-label="Разделы административной панели">
+    @foreach (var tab in Tabs)
+    {
+        <button type="button" class="@(ActiveTab == tab ? "active" : null)"
+                aria-current="@(ActiveTab == tab ? "page" : null)" @onclick="() => ActiveTab = tab">
+            @tab
+        </button>
+    }
+</nav>
+@if (!IsLoaded)
+{
+    @if (string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <p role="status">Загрузка данных административной панели…</p>
+    }
+}
+else if (ActiveTab == "Обзор")
+{
+    <section class="stats-grid skillswap-stats">
+        <article class="card stat-card"><span>Пользователи</span><strong>@Stats.Users</strong></article>
+        <article class="card stat-card"><span>Студенты</span><strong>@Stats.Students</strong></article>
+        <article class="card stat-card"><span>Работодатели</span><strong>@Stats.Employers</strong></article>
+        <article class="card stat-card"><span>Активные аккаунты</span><strong>@Stats.ActiveUsers</strong></article>
+        <article class="card stat-card"><span>Проекты</span><strong>@Stats.Projects</strong></article>
+        <article class="card stat-card"><span>Активные проекты</span><strong>@Stats.ActiveProjects</strong></article>
+        <article class="card stat-card"><span>Завершённые проекты</span><strong>@Stats.CompletedProjects</strong></article>
+        <article class="card stat-card"><span>Вакансии</span><strong>@Stats.Jobs</strong></article>
+        <article class="card stat-card"><span>Активные вакансии</span><strong>@Stats.ActiveJobs</strong></article>
+        <article class="card stat-card"><span>Отклики</span><strong>@Stats.Applications</strong></article>
+        <article class="card stat-card"><span>Обмены навыками</span><strong>@Stats.Exchanges</strong></article>
+        <article class="card stat-card"><span>Завершённые обмены</span><strong>@Stats.CompletedExchanges</strong></article>
+        <article class="card stat-card"><span>Открытые жалобы</span><strong>@Stats.OpenComplaints</strong></article>
+    </section>
+}
+else if (ActiveTab == "Пользователи")
+{
+    <section class="card profile-panel">
+        <div class="form-group">
+            <label for="user-search">Поиск пользователей</label>
+            <input id="user-search" class="form-control" @bind="Search" @bind:event="oninput" />
+        </div>
+        <div class="request-list">
+            @foreach (var user in FilteredUsers)
+            {
+                var isLocked = user.LockoutEnd > DateTimeOffset.UtcNow;
+                <article class="card request-card">
+                    <h2>@(user.Profile?.FirstName) @(user.Profile?.LastName)</h2>
+                    <p>@user.Email · @(isLocked ? "Заблокирован" : "Активен")</p>
+                    <div class="request-actions">
+                        <button class="btn btn-secondary" type="button" disabled="@(isLocked || user.Id == AdminId)"
+                                @onclick="() => LockUser(user.Id)">Заблокировать</button>
+                        <button class="btn btn-secondary" type="button" disabled="@(!isLocked)"
+                                @onclick="() => UnlockUser(user.Id)">Разблокировать</button>
+                        <button class="btn btn-primary" type="button"
+                                @onclick="() => SetEmployer(user.Id, true)">Назначить Employer</button>
+                        <button class="btn btn-secondary" type="button"
+                                @onclick="() => SetEmployer(user.Id, false)">Отозвать Employer</button>
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Работодатели")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var user in EmployerUsers)
+            {
+                <article class="card request-card">
+                    <h2>@(user.Profile?.FirstName) @(user.Profile?.LastName)</h2>
+                    <p>@user.Email · @(user.LockoutEnd > DateTimeOffset.UtcNow ? "Заблокирован" : "Активен")</p>
+                    <div class="request-actions">
+                        <button class="btn btn-secondary" type="button"
+                                @onclick="() => SetEmployer(user.Id, false)">Отозвать Employer</button>
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Проекты")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var project in Projects)
+            {
+                <article class="card request-card">
+                    <h2>@project.Title</h2>
+                    <p>@project.Details · @project.Status · @(project.IsHidden ? "Скрыт" : "Виден")</p>
+                    <div class="request-actions">
+                        @if (project.IsHidden)
+                        {
+                            <button class="btn btn-primary" type="button"
+                                    @onclick="() => RestoreProject(project.Id)">Восстановить</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-secondary" type="button"
+                                    @onclick="() => HideProject(project.Id)">Скрыть</button>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Вакансии")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var job in Jobs)
+            {
+                <article class="card request-card">
+                    <h2>@job.Title</h2>
+                    <p>@job.Details · @job.Status · @(job.IsHidden ? "Скрыта" : "Видна")</p>
+                    <div class="request-actions">
+                        @if (job.IsHidden)
+                        {
+                            <button class="btn btn-primary" type="button"
+                                    @onclick="() => RestoreJob(job.Id)">Восстановить</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-secondary" type="button"
+                                    @onclick="() => HideJob(job.Id)">Скрыть</button>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Обмены навыками")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var exchange in Exchanges)
+            {
+                <article class="card request-card">
+                    <h2>@exchange.Title</h2>
+                    <p>@exchange.Details · @exchange.Status</p>
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Жалобы")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var complaint in Complaints)
+            {
+                <article class="card request-card">
+                    <span class="badge">@ComplaintStatusName(complaint.Status)</span>
+                    <h2>@complaint.TargetType · @complaint.TargetId</h2>
+                    <p>@complaint.Reason · @complaint.Description</p>
+                    @if (complaint.Status is ComplaintStatus.Pending or ComplaintStatus.InReview)
+                    {
+                        <div class="request-actions">
+                            <button class="btn btn-primary" type="button"
+                                    @onclick="() => Resolve(complaint.Id, ComplaintStatus.Resolved)">Решить</button>
+                            <button class="btn btn-secondary" type="button"
+                                    @onclick="() => Resolve(complaint.Id, ComplaintStatus.Dismissed)">Отклонить</button>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+}
+else if (ActiveTab == "Журнал действий")
+{
+    <section class="card profile-panel">
+        <div class="request-list">
+            @foreach (var entry in AuditLogs)
+            {
+                <article class="card request-card">
+                    <h2>@entry.Action · @entry.ObjectType #@entry.ObjectId</h2>
+                    <p>@entry.AdminEmail · @entry.CreatedAtUtc.ToLocalTime()</p>
+                    @if (!string.IsNullOrWhiteSpace(entry.Reason))
+                    {
+                        <p>@entry.Reason</p>
+                    }
+                </article>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    private static readonly string[] Tabs =
+        ["Обзор", "Пользователи", "Работодатели", "Проекты", "Вакансии",
+            "Обмены навыками", "Жалобы", "Журнал действий"];
+    private string? AdminId;
+    private string ActiveTab = "Обзор";
+    private AdminStatsDto Stats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private List<SkillBridge.Data.ApplicationUser> Users = [];
+    private HashSet<string> EmployerIds = [];
+    private List<AdminItemDto> Projects = [];
+    private List<AdminItemDto> Jobs = [];
+    private List<AdminItemDto> Exchanges = [];
+    private List<AdminAuditLogDto> AuditLogs = [];
+    private List<ComplaintDto> Complaints = [];
+    private string Search = "";
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    private bool IsLoaded;
+
+    private List<SkillBridge.Data.ApplicationUser> FilteredUsers =>
+        string.IsNullOrWhiteSpace(Search)
+            ? Users
+            : Users.Where(x => (x.Email ?? "").Contains(Search, StringComparison.OrdinalIgnoreCase)
+                || (x.Profile?.FirstName ?? "").Contains(Search, StringComparison.OrdinalIgnoreCase)
+                || (x.Profile?.LastName ?? "").Contains(Search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private IEnumerable<SkillBridge.Data.ApplicationUser> EmployerUsers =>
+        Users.Where(x => EmployerIds.Contains(x.Id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        AdminId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (AdminId is not null)
+            await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (AdminId is null)
+            return;
+
+        IsLoaded = false;
+        ErrorMessage = null;
+        try
+        {
+            Stats = await AdminService.GetStatsAsync(AdminId);
+            Users = await UserManager.Users.Include(x => x.Profile).ToListAsync();
+            EmployerIds = (await UserManager.GetUsersInRoleAsync("Employer"))
+                .Select(x => x.Id).ToHashSet();
+            Complaints = (await AdminService.GetComplaintsAsync(AdminId)).ToList();
+            Projects = (await AdminService.GetProjectsAsync(AdminId)).ToList();
+            Jobs = (await AdminService.GetJobsAsync(AdminId)).ToList();
+            Exchanges = (await AdminService.GetExchangesAsync(AdminId)).ToList();
+            AuditLogs = (await AdminService.GetAuditLogsAsync(AdminId)).ToList();
+            IsLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            ReportError(ex, "load");
+        }
+    }
+
+    private async Task LockUser(string id)
+    {
+        await ExecuteActionAsync("lock-user", async () =>
+        {
+            await AdminService.LockUserAsync(AdminId!, id, "Модерация администратором");
+            SuccessMessage = "Аккаунт заблокирован.";
+        });
+    }
+
+    private async Task UnlockUser(string id)
+    {
+        await ExecuteActionAsync("unlock-user", async () =>
+        {
+            await AdminService.UnlockUserAsync(AdminId!, id);
+            SuccessMessage = "Аккаунт разблокирован.";
+        });
+    }
+
+    private async Task SetEmployer(string id, bool value)
+    {
+        await ExecuteActionAsync("set-employer-role", async () =>
+        {
+            await AdminService.SetEmployerRoleAsync(AdminId!, id, value);
+            SuccessMessage = "Роль работодателя обновлена.";
+        });
+    }
+
+    private async Task SetContentVisibility(string objectType, int objectId, bool hide)
+    {
+        await ExecuteActionAsync(hide ? "hide-content" : "restore-content", async () =>
+        {
+            var reason = hide ? "Скрыто администратором" : "Восстановлено администратором";
+            if (hide)
+                await AdminService.HideContentAsync(AdminId!, objectType, objectId.ToString(), reason);
+            else
+                await AdminService.RestoreContentAsync(AdminId!, objectType, objectId.ToString(), reason);
+            SuccessMessage = hide ? "Материал скрыт." : "Материал восстановлен.";
+        });
+    }
+
+    private Task HideProject(int id) => SetContentVisibility("project", id, true);
+
+    private Task RestoreProject(int id) => SetContentVisibility("project", id, false);
+
+    private Task HideJob(int id) => SetContentVisibility("job", id, true);
+
+    private Task RestoreJob(int id) => SetContentVisibility("job", id, false);
+
+    private async Task Resolve(int id, ComplaintStatus status)
+    {
+        await ExecuteActionAsync("resolve-complaint", async () =>
+        {
+            var resolution = status == ComplaintStatus.Resolved
+                ? "Жалоба рассмотрена"
+                : "Жалоба отклонена";
+            await AdminService.ResolveComplaintAsync(AdminId!, id, status, resolution);
+            SuccessMessage = "Статус жалобы обновлён.";
+        });
+    }
+
+    private async Task ExecuteActionAsync(string operation, Func<Task> action)
+    {
+        if (AdminId is null)
+            return;
+
+        ErrorMessage = null;
+        SuccessMessage = null;
+        try
+        {
+            await action();
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            ReportError(ex, operation);
+        }
+    }
+
+    private void ReportError(Exception exception, string operation)
+    {
+        Logger.LogError(exception,
+            "Admin panel operation {Operation} failed for admin {AdminId}", operation, AdminId);
+        ErrorMessage = "Не удалось выполнить операцию. Попробуйте позже.";
+    }
+
+    private static string ComplaintStatusName(ComplaintStatus status) => status switch
+    {
+        ComplaintStatus.Pending => "Ожидает",
+        ComplaintStatus.InReview => "На рассмотрении",
+        ComplaintStatus.Resolved => "Решена",
+        ComplaintStatus.Dismissed => "Отклонена",
+        _ => status.ToString()
+    };
+}

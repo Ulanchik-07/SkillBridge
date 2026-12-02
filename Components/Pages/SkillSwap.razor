@@ -1,0 +1,274 @@
+@page "/skillswap"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ISkillSwapService SkillSwapService
+@inject ISkillService SkillService
+
+<PageTitle>SkillSwap — обмен навыками</PageTitle>
+
+<section class="module-header">
+    <span class="badge">SkillSwap</span>
+    <h1>SkillSwap — обмен навыками</h1>
+    <p>Делись знаниями, находи единомышленников и развивай новые навыки вместе</p>
+</section>
+
+<section class="stats-grid skillswap-stats">
+    <article class="card stat-card"><span>Доступные партнёры</span><strong>@Statistics.AvailablePartners</strong></article>
+    <article class="card stat-card"><span>Входящие заявки</span><strong>@Statistics.IncomingPending</strong></article>
+    <article class="card stat-card"><span>Активные обмены</span><strong>@Statistics.ActiveExchanges</strong></article>
+    <article class="card stat-card"><span>Завершённые обмены</span><strong>@Statistics.CompletedExchanges</strong></article>
+</section>
+
+<nav class="skillswap-tabs" aria-label="Разделы SkillSwap">
+    @foreach (var tab in Tabs)
+    {
+        <button type="button" class="@(ActiveTab == tab.Key ? "active" : null)" @onclick="() => ChangeTab(tab.Key)">@tab.Name</button>
+    }
+</nav>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="skillswap-alert error" role="alert">@ErrorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="skillswap-alert success" role="status">@SuccessMessage</div>
+}
+
+@if (ActiveTab is "overview" or "recommendations")
+{
+    <div class="skillswap-layout">
+        <aside class="card skillswap-filters">
+            <div class="section-header"><div><h2>Фильтры</h2></div></div>
+            <div class="form-group"><label>Поиск</label><input class="form-control" @bind="Filters.Search" @bind:event="oninput" placeholder="Имя или навык" /></div>
+            <div class="form-group"><label>Категория</label><select class="form-control" @bind="Filters.Category"><option value="">Все категории</option>@foreach (var category in Categories) { <option value="@category">@category</option> }</select></div>
+            <div class="form-group"><label>Город</label><input class="form-control" @bind="Filters.City" placeholder="Например, Алматы" /></div>
+            <div class="form-group"><label>Университет</label><input class="form-control" @bind="Filters.University" placeholder="Название вуза" /></div>
+            <div class="form-group"><label>Уровень</label><select class="form-control" @bind="Filters.Level"><option value="">Любой</option><option value="@SkillLevel.Beginner">Beginner</option><option value="@SkillLevel.Intermediate">Intermediate</option><option value="@SkillLevel.Advanced">Advanced</option><option value="@SkillLevel.Expert">Expert</option></select></div>
+            <div class="form-group"><label>Совместимость от @Filters.MinimumMatch%</label><input type="range" min="0" max="100" step="10" @bind="Filters.MinimumMatch" @bind:event="oninput" /></div>
+            <div class="form-group"><label>Сортировка</label><select class="form-control" @bind="Filters.SortBy"><option value="match">По совместимости</option><option value="name">По имени</option><option value="recent">По недавно добавленным</option></select></div>
+            <button class="btn btn-primary" type="button" @onclick="ApplyFilters">Применить</button>
+            <button class="btn btn-secondary reset-filter" type="button" @onclick="ResetFilters">Сбросить</button>
+        </aside>
+
+        <section>
+            @if (IsLoading)
+            {
+                <div class="skillswap-grid"><div class="card user-skeleton"></div><div class="card user-skeleton"></div><div class="card user-skeleton"></div></div>
+            }
+            else if (Users.Count == 0)
+            {
+                <EmptyState IconName="users" Title="Подходящие партнёры не найдены" Description="Измените фильтры или добавьте желаемые навыки в профиле." ActionText="Открыть профиль" OnAction="@(() => Navigation.NavigateTo("/profile"))" />
+            }
+            else
+            {
+                <div class="skillswap-grid">
+                    @foreach (var user in Users)
+                    {
+                        <article class="card user-card">
+                            <div class="user-card-header"><Avatar Initials="@user.Initials" Title="@user.DisplayName" /><div class="match-score"><strong>@user.Match.TotalScore%</strong><span>совместимость</span></div></div>
+                            <h2>@user.DisplayName</h2>
+                            <p class="user-meta">@user.City · @user.University</p>
+                            <p class="user-specialty">@user.Specialty</p>
+                            @if (!string.IsNullOrWhiteSpace(user.Description)) { <p class="user-description">@user.Description</p> }
+                            <div class="skill-block">
+                                <span>Может обучить</span>
+                                <div class="tag-list">
+                                    @foreach (var skill in user.TeachingSkills.Take(3))
+                                    {
+                                        <span class="skill-tag">@skill.SkillName <small>@skill.Level</small></span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="skill-block">
+                                <span>Хочет изучить</span>
+                                <div class="tag-list">
+                                    @foreach (var skill in user.WantedSkills.Take(3))
+                                    {
+                                        <span class="skill-tag wanted">@skill.SkillName</span>
+                                    }
+                                </div>
+                            </div>
+                            @if (user.Match.MatchedSkillNames.Count > 0) { <p class="match-explanation">Совпали: @string.Join(", ", user.Match.MatchedSkillNames)</p> }
+                            <div class="user-card-actions">
+                                <a class="btn btn-secondary" href="/users/@user.Id">Посмотреть профиль</a>
+                                <button class="btn btn-primary" type="button" @onclick="() => OpenCreateModal(user)">Предложить обмен</button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+}
+else
+{
+    @if (IsLoading) { <div class="card request-list-skeleton"></div> }
+    else if (Requests.Count == 0)
+    {
+        <EmptyState IconName="repeat" Title="@EmptyTitle" Description="@EmptyDescription" />
+    }
+    else
+    {
+        <div class="request-list">
+            @foreach (var request in Requests)
+            {
+                <article class="card request-card">
+                    <div><span class="badge">@StatusName(request.Status)</span><h2>@request.SenderName → @request.ReceiverName</h2><p><strong>@request.OfferedSkillName</strong> ↔ <strong>@request.RequestedSkillName</strong></p></div>
+                    <div class="request-details"><span>@(request.Format == ExchangeFormat.Online ? "Онлайн" : "Офлайн")</span>@if (!string.IsNullOrWhiteSpace(request.PreferredTime)) { <span>@request.PreferredTime</span> }<small>@request.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</small></div>
+                    @if (!string.IsNullOrWhiteSpace(request.Message)) { <p class="request-message">@request.Message</p> }
+                    <div class="request-actions">
+                        @if (ActiveTab == "incoming" && request.Status == RequestStatus.Pending) { <button class="btn btn-primary" type="button" @onclick="() => Accept(request.Id)">Принять</button><button class="btn btn-secondary" type="button" @onclick="() => Reject(request.Id)">Отклонить</button> }
+                        @if (ActiveTab == "outgoing" && request.Status == RequestStatus.Pending) { <button class="btn btn-secondary" type="button" @onclick="() => Cancel(request.Id)">Отменить</button> }
+                        @if ((ActiveTab == "active" || request.Status == RequestStatus.Accepted) && request.Status == RequestStatus.Accepted) { <button class="btn btn-primary" type="button" @onclick="() => Complete(request.Id)">Завершить обмен</button> }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+}
+
+@if (ShowModal && SelectedUser is not null)
+{
+    <div class="modal-backdrop" role="presentation" @onclick="CloseModal">
+        <section class="card exchange-modal" role="dialog" aria-modal="true" aria-labelledby="exchangeTitle" @onclick:stopPropagation>
+            <div class="section-header"><div><h2 id="exchangeTitle">Предложить обмен</h2><p>@SelectedUser.DisplayName</p></div><button class="icon-button" type="button" @onclick="CloseModal" aria-label="Закрыть">×</button></div>
+            <EditForm Model="CreateRequest" OnValidSubmit="SendRequest">
+                <div class="form-group"><label>Получатель</label><input class="form-control" value="@SelectedUser.DisplayName" disabled /></div>
+                <div class="form-group"><label>Навык, которому я могу научить</label><select class="form-control" @bind="CreateRequest.OfferedSkillId"><option value="0">Выберите навык</option>@foreach (var skill in MyTeachingSkills) { <option value="@skill.SkillId">@skill.SkillName</option> }</select></div>
+                <div class="form-group"><label>Навык, который хочу изучить</label><select class="form-control" @bind="CreateRequest.RequestedSkillId"><option value="0">Выберите навык партнёра</option>@foreach (var skill in SelectedUser.TeachingSkills) { <option value="@skill.SkillId">@skill.SkillName</option> }</select></div>
+                <div class="profile-fields"><div class="form-group"><label>Формат</label><select class="form-control" @bind="CreateRequest.Format"><option value="@ExchangeFormat.Online">Онлайн</option><option value="@ExchangeFormat.Offline">Офлайн</option></select></div><div class="form-group"><label>Предпочтительное время</label><input class="form-control" @bind="CreateRequest.PreferredTime" placeholder="Например, вечера будней" /></div></div>
+                <div class="form-group"><label>Сообщение</label><textarea class="form-control profile-textarea" @bind="CreateRequest.Message"></textarea></div>
+                <div class="modal-actions"><button class="btn btn-secondary" type="button" @onclick="CloseModal">Отмена</button><button class="btn btn-primary" type="submit">Отправить заявку</button></div>
+            </EditForm>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    private string? CurrentUserId;
+    private string ActiveTab = "overview";
+    private bool IsLoading = true;
+    private bool ShowModal;
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    private SkillSwapStatisticsDto Statistics = new(0,0,0,0);
+    private SkillSwapFilterDto Filters = new();
+    private List<SkillSwapUserDto> Users = [];
+    private List<SkillExchangeRequestDto> Requests = [];
+    private List<UserSkillDto> MyTeachingSkills = [];
+    private SkillSwapUserDto? SelectedUser;
+    private CreateSkillExchangeRequestDto CreateRequest = new();
+    private IReadOnlyList<Skill> Catalog = [];
+    private string[] Categories = [];
+    private readonly (string Key,string Name)[] Tabs = [("overview","Обзор"),("recommendations","Рекомендации"),("incoming","Входящие заявки"),("outgoing","Исходящие заявки"),("active","Активные обмены"),("completed","Завершённые обмены")];
+
+    private string EmptyTitle => ActiveTab switch { "incoming" => "Входящих заявок нет", "outgoing" => "Исходящих заявок нет", "active" => "Активных обменов нет", "completed" => "Завершённых обменов нет", _ => "Данных пока нет" };
+    private string EmptyDescription => ActiveTab switch { "incoming" => "Новые предложения появятся здесь.", "outgoing" => "Предложите обмен подходящему пользователю.", "active" => "Принятые обмены будут отображаться здесь.", "completed" => "Завершённые обмены появятся после подтверждения результата.", _ => "Данные появятся после подключения активности." };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(CurrentUserId)) return;
+        Catalog = await SkillService.GetCatalogAsync();
+        Categories = Catalog.Select(x => x.Category).Distinct().Order().ToArray();
+        await LoadOverviewAsync();
+    }
+
+    private async Task ChangeTab(string tab)
+    {
+        ActiveTab = tab;
+        ErrorMessage = null;
+        SuccessMessage = null;
+        IsLoading = true;
+        StateHasChanged();
+        if (CurrentUserId is null) return;
+        try
+        {
+            Requests = tab switch
+            {
+                "incoming" => (await SkillSwapService.GetIncomingAsync(CurrentUserId)).ToList(),
+                "outgoing" => (await SkillSwapService.GetOutgoingAsync(CurrentUserId)).ToList(),
+                "active" => (await SkillSwapService.GetByStatusAsync(CurrentUserId, RequestStatus.Accepted)).ToList(),
+                "completed" => (await SkillSwapService.GetByStatusAsync(CurrentUserId, RequestStatus.Completed)).ToList(),
+                "recommendations" => await LoadRecommendationRequestsAsync(),
+                _ => Requests
+            };
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+
+    private async Task LoadOverviewAsync()
+    {
+        if (CurrentUserId is null) return;
+        IsLoading = true;
+        try
+        {
+            Users = (await SkillSwapService.GetAvailableUsersAsync(CurrentUserId, Filters)).ToList();
+            Statistics = await SkillSwapService.GetStatisticsAsync(CurrentUserId);
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+
+    private async Task ApplyFilters() => await LoadOverviewAsync();
+    private async Task ResetFilters() { Filters = new SkillSwapFilterDto(); await LoadOverviewAsync(); }
+
+    private async Task<List<SkillExchangeRequestDto>> LoadRecommendationRequestsAsync()
+    {
+        if (CurrentUserId is null) return [];
+        Users = (await SkillSwapService.GetRecommendationsAsync(CurrentUserId, 20)).ToList();
+        return [];
+    }
+
+    private async Task OpenCreateModal(SkillSwapUserDto user)
+    {
+        SelectedUser = user;
+        if (CurrentUserId is not null)
+            MyTeachingSkills = (await SkillSwapService.GetMyTeachingSkillsAsync(CurrentUserId)).ToList();
+        CreateRequest = new CreateSkillExchangeRequestDto
+        {
+            ReceiverId = user.Id,
+            Format = ExchangeFormat.Online
+        };
+        ShowModal = true;
+    }
+
+    private async Task SendRequest()
+    {
+        if (CurrentUserId is null) return;
+        try
+        {
+            await SkillSwapService.CreateRequestAsync(CurrentUserId, CreateRequest);
+            ShowModal = false;
+            SuccessMessage = "Заявка успешно отправлена.";
+            await LoadOverviewAsync();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+
+    private void CloseModal() { ShowModal = false; ErrorMessage = null; }
+    private async Task Accept(int id) => await RunAction(() => SkillSwapService.AcceptAsync(CurrentUserId!, id), "Заявка принята.");
+    private async Task Reject(int id) => await RunAction(() => SkillSwapService.RejectAsync(CurrentUserId!, id), "Заявка отклонена.");
+    private async Task Cancel(int id) => await RunAction(() => SkillSwapService.CancelAsync(CurrentUserId!, id), "Заявка отменена.");
+    private async Task Complete(int id) => await RunAction(() => SkillSwapService.CompleteAsync(CurrentUserId!, id), "Обмен завершён.");
+    private async Task RunAction(Func<Task> action, string message)
+    {
+        try { await action(); SuccessMessage = message; await ChangeTab(ActiveTab); await RefreshStatisticsAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task RefreshStatisticsAsync()
+    {
+        if (CurrentUserId is not null) Statistics = await SkillSwapService.GetStatisticsAsync(CurrentUserId);
+    }
+    private static string StatusName(RequestStatus status) => status switch { RequestStatus.Pending => "Ожидает", RequestStatus.Accepted => "Принята", RequestStatus.Rejected => "Отклонена", RequestStatus.Cancelled => "Отменена", RequestStatus.Completed => "Завершена", _ => status.ToString() };
+}

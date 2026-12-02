@@ -1,0 +1,164 @@
+﻿@page "/Account/Register"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Text
+@using System.Text.Encodings.Web
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@using SkillBridge.Data
+
+@inject UserManager<ApplicationUser> UserManager
+@inject IUserStore<ApplicationUser> UserStore
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IEmailSender<ApplicationUser> EmailSender
+@inject ILogger<Register> Logger
+@inject NavigationManager NavigationManager
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Регистрация — SkillBridge</PageTitle>
+
+<div class="auth-layout">
+    <section class="auth-form-side">
+        <a class="auth-brand" href="/"><span class="brand-mark">S</span><span>SkillBridge</span></a>
+        <div class="auth-form-wrap">
+            <h1>Создать аккаунт</h1>
+            <p>Начните свой путь в экосистеме SkillBridge.</p>
+            <StatusMessage Message="@Message" />
+            <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
+                <DataAnnotationsValidator />
+                <div role="alert" aria-atomic="true"><ValidationSummary class="validation-errors" /></div>
+                <div class="form-group">
+                    <label for="Input.Email">Email</label>
+                    <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+                    <ValidationMessage For="() => Input.Email" class="validation-message" />
+                </div>
+                <div class="form-group">
+                    <label for="Input.Password">Пароль</label>
+                    <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Не менее 6 символов" />
+                    <ValidationMessage For="() => Input.Password" class="validation-message" />
+                </div>
+                <div class="form-group">
+                    <label for="Input.ConfirmPassword">Повторите пароль</label>
+                    <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Повторите пароль" />
+                    <ValidationMessage For="() => Input.ConfirmPassword" class="validation-message" />
+                </div>
+                <button type="submit" class="btn btn-primary auth-submit">Зарегистрироваться</button>
+                <div class="auth-links"><span>Уже есть аккаунт?</span><a href="/Account/Login">Войти</a></div>
+            </EditForm>
+        </div>
+    </section>
+    <aside class="auth-visual" aria-hidden="true">
+        <div class="auth-visual-content">
+            <span class="badge">Learn · Connect · Build · Work</span>
+            <h2>Начните с первого навыка</h2>
+            <p>Обмен знаниями, командная работа и карьера могут стать частью одного понятного пути.</p>
+        </div>
+    </aside>
+</div>
+
+@code {
+    private IEnumerable<IdentityError>? identityErrors;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private string? Message => identityErrors is null ? null : $"Ошибка: {string.Join(", ", identityErrors.Select(error => error.Description))}";
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+    }
+
+    public async Task RegisterUser(EditContext editContext)
+    {
+        var email = Input.Email.Trim();
+        var user = CreateUser();
+
+        await UserStore.SetUserNameAsync(user, email, CancellationToken.None);
+        var emailStore = GetEmailStore();
+        await emailStore.SetEmailAsync(user, email, CancellationToken.None);
+        var result = await UserManager.CreateAsync(user, Input.Password);
+
+        if (!result.Succeeded)
+        {
+            identityErrors = result.Errors;
+            return;
+        }
+
+        var roleResult = await UserManager.AddToRoleAsync(user, "Student");
+        if (!roleResult.Succeeded)
+        {
+            identityErrors = roleResult.Errors;
+            await UserManager.DeleteAsync(user);
+            return;
+        }
+
+        Logger.LogInformation("User created a new account with password.");
+
+        var userId = await UserManager.GetUserIdAsync(user);
+        var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
+        var callbackUrl = NavigationManager.GetUriWithQueryParameters(
+            NavigationManager.ToAbsoluteUri("Account/ConfirmEmail").AbsoluteUri,
+            new Dictionary<string, object?> { ["userId"] = userId, ["code"] = code, ["returnUrl"] = ReturnUrl });
+
+        await EmailSender.SendConfirmationLinkAsync(user, email, HtmlEncoder.Default.Encode(callbackUrl));
+
+        if (NavigationManager.Uri.Contains("/Register", StringComparison.OrdinalIgnoreCase) &&
+            !await SignInManager.CanSignInAsync(user))
+        {
+            RedirectManager.RedirectTo(
+                "Account/RegisterConfirmation",
+                new() { ["email"] = email, ["returnUrl"] = ReturnUrl });
+        }
+        else
+        {
+            await SignInManager.SignInAsync(user, isPersistent: false);
+            RedirectManager.RedirectTo(string.IsNullOrWhiteSpace(ReturnUrl) ? "/dashboard" : ReturnUrl);
+        }
+    }
+
+    private ApplicationUser CreateUser()
+    {
+        try
+        {
+            return Activator.CreateInstance<ApplicationUser>();
+        }
+        catch
+        {
+            throw new InvalidOperationException($"Can't create an instance of '{nameof(ApplicationUser)}'. " +
+                $"Ensure that '{nameof(ApplicationUser)}' is not an abstract class and has a parameterless constructor.");
+        }
+    }
+
+    private IUserEmailStore<ApplicationUser> GetEmailStore()
+    {
+        if (!UserManager.SupportsUserEmail)
+        {
+            throw new NotSupportedException("The default UI requires a user store with email support.");
+        }
+        return (IUserEmailStore<ApplicationUser>)UserStore;
+    }
+
+    private sealed class InputModel
+    {
+        [Required(ErrorMessage = "Введите адрес электронной почты.")]
+        [EmailAddress(ErrorMessage = "Введите корректный адрес электронной почты.")]
+        [Display(Name = "Email")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Введите пароль.")]
+        [StringLength(100, ErrorMessage = "Пароль должен содержать не менее {2} и не более {1} символов.", MinimumLength = 6)]
+        [DataType(DataType.Password)]
+        [Display(Name = "Password")]
+        public string Password { get; set; } = "";
+
+        [DataType(DataType.Password)]
+        [Display(Name = "Confirm password")]
+        [Compare("Password", ErrorMessage = "Пароли не совпадают.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

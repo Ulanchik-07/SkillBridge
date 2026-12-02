@@ -1,0 +1,43 @@
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject NavigationManager Navigation
+
+<PageTitle>@Title — SkillBridge</PageTitle>
+<section class="module-header">
+    <span class="badge">@Status</span>
+    <h1>@Title</h1>
+    <p>@Description</p>
+</section>
+<div class="card module-toolbar" style="padding:12px">
+    <input class="form-control" type="search" placeholder="@SearchPlaceholder" disabled aria-label="@SearchPlaceholder" />
+    <select class="form-control" style="max-width:220px" disabled aria-label="Фильтр"><option>Все категории</option></select>
+</div>
+<div class="module-grid">
+    <div class="card"><EmptyState IconName="@IconName" Title="@EmptyTitle" Description="Этот модуль подготовлен. Полная функциональность будет реализована на последующих этапах." /></div>
+    <div class="card"><EmptyState IconName="grid" Title="Дополнительные данные" Description="Рабочие компоненты появятся после подключения базы данных." /></div>
+    <div class="card"><EmptyState IconName="folder" Title="Область состояний" Description="Загрузка, пустые данные и ошибки будут показаны в едином формате." /></div>
+</div>
+
+@code {
+    private string Path => Navigation.ToBaseRelativePath(Navigation.Uri).Trim('/');
+    private string Title => Path switch {
+        "skillswap" => "SkillSwap", "teamfinder" => "TeamFinder", "careerhub" => "CareerHub",
+        "portfolio" => "Портфолио", "messages" => "Сообщения", "notifications" => "Уведомления",
+        "profile" => "Профиль", "settings" => "Настройки", _ => "Модуль"
+    };
+    private string Description => Path switch {
+        "skillswap" => "Обмен навыками, поиск людей и управление заявками.",
+        "teamfinder" => "Поиск команды и создание проектов для совместной работы.",
+        "careerhub" => "Практика, стажировки и вакансии для студентов Казахстана.",
+        "portfolio" => "Портфолио навыков, проектов и достигнутого опыта.",
+        "messages" => "Диалоги с участниками проектов и обмена знаниями.",
+        "notifications" => "Новые заявки, отклики и важные события.",
+        "profile" => "Личная и профессиональная информация пользователя.",
+        "settings" => "Параметры аккаунта, внешний вид и уведомления.",
+        _ => "Область приложения."
+    };
+    private string Status => "Подготовлено";
+    private string IconName => Path switch { "careerhub" => "briefcase", "skillswap" => "repeat", "teamfinder" => "users", "messages" => "message", "notifications" => "bell", _ => "folder" };
+    private string SearchPlaceholder => Path switch { "careerhub" => "Поиск вакансий и стажировок", "skillswap" => "Поиск по навыкам", "teamfinder" => "Поиск проектов", _ => "Поиск" };
+    private string EmptyTitle => Path switch { "careerhub" => "Вакансий пока нет", "skillswap" => "Навыков пока нет", "teamfinder" => "Проектов пока нет", "portfolio" => "Портфолио пока пусто", "messages" => "Сообщений пока нет", "notifications" => "Уведомлений пока нет", "profile" => "Профиль настраивается", "settings" => "Настройки скоро появятся", _ => "Данных пока нет" };
+}

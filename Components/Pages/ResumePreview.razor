@@ -1,0 +1,36 @@
+@page "/portfolio/resume/{UserId}"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject SkillBridge.Interfaces.IPortfolioService PortfolioService
+
+<PageTitle>Резюме</PageTitle>
+<div class="resume-toolbar"><button class="btn btn-secondary" type="button" onclick="window.print()">Сохранить в PDF</button></div>
+<section class="resume-page">
+@if (Resume is null)
+{
+    <p>Резюме недоступно.</p>
+}
+else
+{
+    <h1>@Resume.Name</h1>
+    <p>@Resume.ProfessionalDirection</p>
+    <p>@Resume.Description</p>
+    <h2>Образование</h2>
+    <p>@Resume.University · @Resume.Specialty</p>
+    <h2>Навыки</h2>
+    <p>@string.Join(", ", Resume.Skills)</p>
+    <h2>Опыт</h2>
+    <p>@string.Join("; ", Resume.WorkExperience)</p>
+    <h2>Проекты</h2>
+    @foreach (var project in Resume.Projects)
+    {
+        <article>
+            <h3>@project.Title</h3>
+            <p>@project.ShortDescription</p>
+        </article>
+    }
+    <h2>Контактные данные</h2>
+    <p>@string.Join("; ", Resume.ContactLinks)</p>
+}
+</section>
+@code{[Parameter]public string UserId{get;set;}="";private SkillBridge.DTOs.ResumeDto?Resume;protected override async Task OnParametersSetAsync()=>Resume=await PortfolioService.GetResumeAsync(UserId);}

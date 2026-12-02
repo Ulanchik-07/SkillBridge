@@ -1,0 +1,29 @@
+@page "/careerhub/employer"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize(Roles = "Employer")]
+@inject AuthenticationStateProvider Authentication
+@inject IEmployerService EmployerService
+
+<PageTitle>Кабинет работодателя — CareerHub</PageTitle>
+<section class="module-header teamfinder-header"><div><span class="badge">Employer</span><h1>Кабинет работодателя</h1><p>Управление вакансиями и откликами кандидатов.</p></div><a class="btn btn-primary" href="/careerhub/employer/create">Создать вакансию</a></section>
+<section class="stats-grid skillswap-stats">
+    <article class="card stat-card"><span>Всего вакансий</span><strong>@Stats.TotalJobs</strong></article>
+    <article class="card stat-card"><span>Активные</span><strong>@Stats.ActiveJobs</strong></article>
+    <article class="card stat-card"><span>Закрытые</span><strong>@Stats.ClosedJobs</strong></article>
+    <article class="card stat-card"><span>Новые отклики</span><strong>@Stats.NewApplications</strong></article>
+    <article class="card stat-card"><span>Собеседование</span><strong>@Stats.InterviewApplications</strong></article>
+    <article class="card stat-card"><span>Принятые</span><strong>@Stats.AcceptedApplications</strong></article>
+</section>
+<div class="skillswap-grid">@foreach (var job in Jobs) { <article class="card job-card"><div class="project-card-top"><span class="company-logo">@Initials(job.CompanyName)</span><span class="badge">@StatusName(job.IsDemo)</span></div><h2>@job.Title</h2><p class="user-meta">@job.CompanyName · @job.City</p><div class="user-card-actions"><a class="btn btn-secondary" href="/careerhub/employer/edit/@job.Id">Редактировать</a><a class="btn btn-primary" href="/careerhub/employer/applications/@job.Id">Отклики</a></div></article> }</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private EmployerStatisticsDto Stats = new(0,0,0,0,0,0,0);
+    private List<JobDto> Jobs = [];
+    protected override async Task OnInitializedAsync(){var state=await AuthenticationStateTask;var id=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;if(id is null)return;Stats=await EmployerService.GetStatisticsAsync(id);Jobs=(await EmployerService.GetMyJobsAsync(id)).ToList();}
+    private static string Initials(string company)=>string.Concat(company.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x=>char.ToUpper(x[0])));
+    private static string StatusName(bool demo)=>demo?"Учебная вакансия":"Вакансия";
+}

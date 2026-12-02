@@ -1,0 +1,26 @@
+@page "/careerhub/employer/create"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize(Roles = "Employer")]
+@inject AuthenticationStateProvider Authentication
+@inject IEmployerService EmployerService
+@inject NavigationManager Navigation
+
+<PageTitle>Создать вакансию — CareerHub</PageTitle>
+<section class="module-header"><span class="badge">Новая вакансия</span><h1>Создать вакансию</h1></section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+<EditForm Model="Model" OnValidSubmit="CreateAsync"><section class="card profile-panel"><div class="profile-fields">
+<div class="form-group"><label>Название должности</label><InputText class="form-control" @bind-Value="Model.Title" /></div>
+<div class="form-group"><label>Компания</label><InputText class="form-control" @bind-Value="Model.CompanyName" /></div>
+<div class="form-group"><label>Категория</label><InputSelect class="form-control" @bind-Value="Model.Category"><option value="@JobCategory.IT">IT и программирование</option><option value="@JobCategory.WebDevelopment">Веб-разработка</option><option value="@JobCategory.DataScienceAI">Data Science и AI</option><option value="@JobCategory.Cybersecurity">Кибербезопасность</option><option value="@JobCategory.Design">Дизайн</option><option value="@JobCategory.Marketing">Маркетинг</option><option value="@JobCategory.Other">Другое</option></InputSelect></div>
+<div class="form-group"><label>Город</label><InputText class="form-control" @bind-Value="Model.City" /></div>
+<div class="form-group"><label>Формат</label><InputSelect class="form-control" @bind-Value="Model.WorkFormat"><option value="@JobWorkFormat.Office">Офис</option><option value="@JobWorkFormat.Remote">Удалённо</option><option value="@JobWorkFormat.Hybrid">Гибридный</option></InputSelect></div>
+<div class="form-group"><label>Тип занятости</label><InputSelect class="form-control" @bind-Value="Model.EmploymentType"><option value="@JobEmploymentType.FullTime">Полная занятость</option><option value="@JobEmploymentType.PartTime">Частичная занятость</option><option value="@JobEmploymentType.Internship">Стажировка</option><option value="@JobEmploymentType.Practice">Учебная практика</option><option value="@JobEmploymentType.ProjectBased">Проектная работа</option><option value="@JobEmploymentType.Freelance">Фриланс</option></InputSelect></div>
+<div class="form-group"><label>Уровень опыта</label><InputSelect class="form-control" @bind-Value="Model.ExperienceLevel"><option value="@JobExperienceLevel.NoExperience">Без опыта</option><option value="@JobExperienceLevel.Intern">Intern</option><option value="@JobExperienceLevel.Junior">Junior</option><option value="@JobExperienceLevel.Middle">Middle</option><option value="@JobExperienceLevel.Senior">Senior</option></InputSelect></div>
+<div class="form-group"><label>Минимальная зарплата</label><InputNumber class="form-control" @bind-Value="Model.SalaryFrom" /></div>
+<div class="form-group"><label>Максимальная зарплата</label><InputNumber class="form-control" @bind-Value="Model.SalaryTo" /></div>
+</div><div class="form-group"><label>График</label><InputText class="form-control" @bind-Value="Model.Schedule" /></div><label class="form-check"><InputCheckbox @bind-Value="Model.FlexibleSchedule" /> Гибкий график</label><div class="form-group"><label>Краткое описание</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Description" /></div><div class="form-group"><label>Полное описание</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.FullDescription" /></div><div class="form-group"><label>Обязанности</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Responsibilities" /></div><div class="form-group"><label>Требования</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Requirements" /></div><div class="form-group"><label>Условия</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Conditions" /></div><div class="form-group"><label>Навыки через запятую</label><InputText class="form-control" @bind-Value="Model.RequiredSkills" /></div><div class="form-group"><label>Срок приёма откликов</label><InputDate class="form-control" @bind-Value="Model.ApplicationDeadlineUtc" /></div><button class="btn btn-primary" type="submit">Сохранить черновик</button></section></EditForm>
+@code{[CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask{get;set;}=default!;private CreateJobDto Model=new();private string?ErrorMessage;private async Task CreateAsync(){var state=await AuthenticationStateTask;var id=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;if(id is null)return;try{var jobId=await EmployerService.CreateJobAsync(id,Model);Navigation.NavigateTo($"/careerhub/employer/edit/{jobId}");}catch(Exception ex){ErrorMessage=ex.Message;}}}

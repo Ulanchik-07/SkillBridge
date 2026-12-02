@@ -1,0 +1,98 @@
+@page "/users/{UserId}"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Data
+@using Microsoft.EntityFrameworkCore
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ISkillSwapService SkillSwapService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IMessageService MessageService
+@inject IAdminService AdminService
+
+<PageTitle>@(User?.DisplayName ?? "Профиль пользователя") — SkillBridge</PageTitle>
+
+@if (IsLoading)
+{
+    <div class="card user-skeleton profile-loading"></div>
+}
+else if (User is null)
+{
+    <EmptyState IconName="users" Title="Пользователь не найден" Description="Пользователь мог быть удалён или ссылка указана неверно." ActionText="Вернуться в SkillSwap" OnAction="@(() => Navigation.NavigateTo("/skillswap"))" />
+}
+else
+{
+    <section class="profile-header card">
+        <Avatar Initials="@User.Initials" />
+        <div class="profile-heading"><h1>@User.DisplayName</h1><p>@User.City · @User.University</p><span class="badge">@User.Specialty</span></div>
+        <div class="completeness"><strong>@User.Match.TotalScore%</strong><span>совместимость</span></div>
+    </section>
+    <div class="profile-grid">
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>О пользователе</h2></div></div>
+            <p class="public-profile-description">@(!string.IsNullOrWhiteSpace(User.Description) ? User.Description : "Описание не заполнено.")</p>
+            @if (User.Match.MatchedSkillNames.Count > 0)
+            {
+                <p class="match-explanation">Совпадающие навыки: @string.Join(", ", User.Match.MatchedSkillNames)</p>
+            }
+        </section>
+        <aside class="profile-side">
+            <section class="card profile-panel">
+                <button class="btn btn-primary" type="button" @onclick="StartConversation">Написать сообщение</button>
+                <button class="btn btn-secondary" type="button" @onclick="ReportUser">Пожаловаться</button>
+            </section>
+            <section class="card profile-panel"><div class="section-header"><div><h2>Может обучить</h2></div></div><div class="tag-list">@foreach (var skill in User.TeachingSkills) { <span class="skill-tag">@skill.SkillName <small>@skill.Level</small></span> }</div></section>
+            <section class="card profile-panel"><div class="section-header"><div><h2>Хочет изучить</h2></div></div><div class="tag-list">@foreach (var skill in User.WantedSkills) { <span class="skill-tag wanted">@skill.SkillName</span> }</div></section>
+            <section class="card profile-panel"><div class="section-header"><div><h2>Участие в проектах</h2></div></div>@if (ProjectParticipation.Count == 0) { <p class="public-profile-description">Участие в проектах пока не указано.</p> } else { @foreach (var project in ProjectParticipation) { <div class="member-row"><div><strong>@project.Title</strong><small>@project.RoleName · @project.Status</small></div></div> } }</section>
+            <a class="btn btn-primary" href="/skillswap">Предложить обмен в SkillSwap</a>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public string UserId { get; set; } = "";
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    private bool IsLoading = true;
+    private SkillSwapUserDto? User;
+    private IReadOnlyList<PublicProjectParticipation> ProjectParticipation { get; set; } = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var state = await AuthenticationStateTask;
+        var currentId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(currentId)) return;
+        User = await SkillSwapService.GetUserAsync(currentId, UserId);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var participation = await db.ProjectMembers.AsNoTracking()
+            .Include(x => x.Project)
+            .Where(x => x.UserId == UserId)
+            .Select(x => new { x.Project.Title, x.RoleName, Status = x.Project.Status.ToString() })
+            .ToListAsync();
+        ProjectParticipation = participation.Select(x => new PublicProjectParticipation(x.Title, x.RoleName, x.Status)).ToList();
+        IsLoading = false;
+    }
+
+    private sealed record PublicProjectParticipation(string Title, string RoleName, string Status);
+
+    private async Task StartConversation()
+    {
+        var state = await AuthenticationStateTask;
+        var currentId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (currentId is null) return;
+        var conversationId = await MessageService.GetOrCreateConversationAsync(currentId, UserId);
+        Navigation.NavigateTo($"/messages?conversation={conversationId}");
+    }
+
+    private async Task ReportUser()
+    {
+        var state = await AuthenticationStateTask;
+        var currentId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (currentId is null) return;
+        await AdminService.CreateComplaintAsync(currentId, ComplaintTargetType.User,
+            UserId, ComplaintReason.Other, "Жалоба отправлена из профиля пользователя.");
+    }
+}

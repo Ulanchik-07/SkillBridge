@@ -1,0 +1,130 @@
+@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.Interfaces
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject INotificationService NotificationService
+@inject IMessageService MessageService
+@inject AuthenticationStateProvider Authentication
+@implements IDisposable
+
+<div class="app-root">
+    @if (IsPublicPage)
+    {
+        <main class="public-layout">@Body</main>
+    }
+    else
+    {
+        <aside class="sidebar @(SidebarCollapsed ? "is-collapsed" : null) @(MobileMenuOpen ? "is-mobile-open" : null)">
+            <NavMenu Collapsed="SidebarCollapsed" />
+            <div class="sidebar-footer">
+                <button class="icon-button" type="button" @onclick="ToggleTheme" title="Переключить тему" aria-label="Переключить тему">
+                    <Icon Name="@(IsDark ? "sun" : "moon")" />
+                </button>
+                <button class="icon-button collapse-button" type="button" @onclick="() => SidebarCollapsed = !SidebarCollapsed" title="Свернуть меню" aria-label="Свернуть меню">
+                    <Icon Name="sidebar" />
+                </button>
+            </div>
+        </aside>
+
+        @if (MobileMenuOpen)
+        {
+            <button class="mobile-overlay" type="button" aria-label="Закрыть меню" @onclick="() => MobileMenuOpen = false"></button>
+        }
+
+        <div class="app-content">
+            <header class="topbar">
+                <button class="icon-button mobile-menu-button" type="button" @onclick="() => MobileMenuOpen = true" aria-label="Открыть меню"><Icon Name="menu" /></button>
+                <div class="page-heading">@GetPageTitle()</div>
+                <div class="topbar-actions">
+                    <div class="top-search"><Icon Name="search" /><input type="search" placeholder="Поиск (скоро)" aria-label="Поиск" disabled /></div>
+                    <button class="icon-button navbar-bell" type="button" title="Уведомления" @onclick="@(() => Navigation.NavigateTo("/notifications"))" aria-label="Уведомления"><Icon Name="bell" />@if (UnreadNotifications > 0) { <span class="navbar-count">@UnreadNotifications</span> }</button>
+                    <button class="icon-button" type="button" @onclick="ToggleTheme" title="Переключить тему" aria-label="Переключить тему"><Icon Name="@(IsDark ? "sun" : "moon")" /></button>
+                    <AuthorizeView>
+                        <Authorized><button class="profile-button" type="button" @onclick="@(() => Navigation.NavigateTo("/profile"))" aria-label="Открыть профиль"><Avatar Initials="SB" /></button></Authorized>
+                        <NotAuthorized><a class="btn btn-secondary btn-small" href="/Account/Login">Войти</a></NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </header>
+            <main class="page-content">@Body</main>
+        </div>
+    }
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>Произошла ошибка. <a href="." class="reload">Перезагрузить</a><span class="dismiss">Закрыть</span></div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private bool SidebarCollapsed;
+    private bool MobileMenuOpen;
+    private bool IsDark;
+    private int UnreadNotifications;
+
+    private bool IsPublicPage =>
+        Navigation.Uri.EndsWith("/", StringComparison.Ordinal) ||
+        Navigation.Uri.Contains("/Account/", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                IsDark = await JS.InvokeAsync<bool>("skillBridgeTheme.get");
+                StateHasChanged();
+                await RefreshCountersAsync();
+            }
+            catch (JSException)
+            {
+                IsDark = false;
+            }
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        IsDark = !IsDark;
+        try
+        {
+            await JS.InvokeVoidAsync("skillBridgeTheme.set", IsDark);
+        }
+        catch (JSException)
+        {
+            // The server remains usable if browser JavaScript is unavailable.
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        MobileMenuOpen = false;
+        _ = RefreshCountersAsync();
+        StateHasChanged();
+    }
+
+    private async Task RefreshCountersAsync()
+    {
+        var state = await AuthenticationStateTask;
+        var userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        UnreadNotifications = await NotificationService.GetUnreadCountAsync(userId);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string GetPageTitle() => Navigation.ToBaseRelativePath(Navigation.Uri).Trim('/') switch
+    {
+        "dashboard" => "Главная",
+        "skillswap" => "SkillSwap",
+        "teamfinder" => "TeamFinder",
+        "careerhub" => "CareerHub",
+        "portfolio" => "Портфолио",
+        "messages" => "Сообщения",
+        "notifications" => "Уведомления",
+        "profile" => "Профиль",
+        "settings" => "Настройки",
+        _ => "SkillBridge"
+    };
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

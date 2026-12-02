@@ -1,0 +1,126 @@
+@page "/careerhub"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ICareerHubService CareerHubService
+
+<PageTitle>CareerHub — начни свою карьеру</PageTitle>
+<section class="module-header teamfinder-header">
+    <div><span class="badge">CareerHub</span><h1>CareerHub — начни свою карьеру</h1><p>Находи работу, практику и стажировки, соответствующие твоим навыкам и профессиональным интересам.</p></div>
+    <AuthorizeView Roles="Employer"><Authorized><a class="btn btn-primary" href="/careerhub/employer">Кабинет работодателя</a></Authorized></AuthorizeView>
+</section>
+
+<nav class="skillswap-tabs">
+    @foreach (var tab in Tabs) { <button type="button" class="@(ActiveTab == tab.Key ? "active" : null)" @onclick="() => ChangeTab(tab.Key)">@tab.Name</button> }
+</nav>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+
+<div class="skillswap-layout">
+    <aside class="card skillswap-filters">
+        <div class="section-header"><h2>Фильтры</h2></div>
+        <div class="form-group"><label>Поиск</label><input class="form-control" @bind="Filters.Search" placeholder="Должность, компания или навык" /></div>
+        <div class="form-group"><label>Город</label><select class="form-control" @bind="Filters.City"><option value="">Все города</option>@foreach (var city in Cities) { <option>@city</option> }</select></div>
+        <div class="form-group"><label>Категория</label><select class="form-control" @bind="Filters.Category"><option value="">Все категории</option>@foreach (var category in Categories) { <option value="@category">@category.Name</option> }</select></div>
+        <div class="form-group"><label>Формат</label><select class="form-control" @bind="Filters.WorkFormat"><option value="">Любой</option><option value="@JobWorkFormat.Office">Офис</option><option value="@JobWorkFormat.Remote">Удалённо</option><option value="@JobWorkFormat.Hybrid">Гибридный</option></select></div>
+        <div class="form-group"><label>Тип занятости</label><select class="form-control" @bind="Filters.EmploymentType"><option value="">Любой</option><option value="@JobEmploymentType.FullTime">Полная занятость</option><option value="@JobEmploymentType.PartTime">Частичная занятость</option><option value="@JobEmploymentType.Internship">Стажировка</option><option value="@JobEmploymentType.Practice">Учебная практика</option><option value="@JobEmploymentType.ProjectBased">Проектная работа</option><option value="@JobEmploymentType.Freelance">Фриланс</option></select></div>
+        <div class="form-group"><label>Уровень</label><select class="form-control" @bind="Filters.ExperienceLevel"><option value="">Любой</option><option value="@JobExperienceLevel.NoExperience">Без опыта</option><option value="@JobExperienceLevel.Intern">Intern</option><option value="@JobExperienceLevel.Junior">Junior</option><option value="@JobExperienceLevel.Middle">Middle</option><option value="@JobExperienceLevel.Senior">Senior</option></select></div>
+        <div class="profile-fields"><div class="form-group"><label>Зарплата от</label><input type="number" class="form-control" @bind="Filters.SalaryFrom" /></div><div class="form-group"><label>до</label><input type="number" class="form-control" @bind="Filters.SalaryTo" /></div></div>
+        <div class="form-group"><label>Навык</label><input class="form-control" @bind="Filters.RequiredSkill" /></div>
+        <label class="form-check"><input type="checkbox" @bind="Filters.FlexibleSchedule" /> Гибкий график</label>
+        <label class="form-check"><input type="checkbox" @bind="Filters.NoExperience" /> Без опыта</label>
+        <div class="form-group"><label>Совместимость от @Filters.MinimumMatch%</label><input type="range" min="0" max="100" step="10" @bind="Filters.MinimumMatch" /></div>
+        <div class="form-group"><label>Сортировка</label><select class="form-control" @bind="Filters.SortBy"><option value="recent">Сначала новые</option><option value="match">По соответствию</option><option value="salary">По зарплате</option><option value="name">По названию</option></select></div>
+        <button class="btn btn-primary" type="button" @onclick="ApplyFilters">Применить</button>
+        <button class="btn btn-secondary reset-filter" type="button" @onclick="ResetFilters">Сбросить</button>
+    </aside>
+
+    <section>
+        @if (IsLoading) { <div class="skillswap-grid"><div class="card user-skeleton"></div><div class="card user-skeleton"></div></div> }
+        else if (Jobs.Count == 0) { <EmptyState IconName="briefcase" Title="Вакансии не найдены" Description="Измените фильтры или проверьте избранное." /> }
+        else
+        {
+            <div class="skillswap-grid">
+                @foreach (var job in Jobs)
+                {
+                    <article class="card job-card">
+                        <div class="project-card-top"><span class="company-logo">@Initials(job.CompanyName)</span><span class="badge">@EmploymentName(job.EmploymentType)</span></div>
+                        <h2>@job.Title</h2>
+                        <p class="user-meta">@job.CompanyName · @job.City · @WorkFormatName(job.WorkFormat)</p>
+                        <p class="job-salary">@SalaryName(job.SalaryFrom, job.SalaryTo)</p>
+                        <p class="user-description">@job.Description</p>
+                        <div class="tag-list">@if (!string.IsNullOrWhiteSpace(job.RequiredSkills)) { @foreach (var skill in job.RequiredSkills.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4)) { <span class="skill-tag">@skill</span> } }</div>
+                        <div class="project-match">@if (job.Match.HasEnoughData) { <strong>@job.Match.Percentage% соответствие</strong> } else { <small>Недостаточно данных для оценки</small> }</div>
+                        <div class="job-date"><small>Опубликовано @job.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy")</small>@if (job.IsDemo) { <small class="demo-mark">Учебная вакансия</small> }</div>
+                        <div class="user-card-actions"><a class="btn btn-secondary" href="/careerhub/job/@job.Id">Подробнее</a><button class="btn @(_savedJobs.Contains(job.Id) ? "btn-secondary" : "btn-primary")" type="button" @onclick="() => ToggleSaved(job.Id)">@(_savedJobs.Contains(job.Id) ? "В избранном" : "В избранное")</button></div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private string ActiveTab = "all";
+    private bool IsLoading = true;
+    private string? ErrorMessage;
+    private JobFilterDto Filters = new();
+    private List<JobDto> Jobs = [];
+    private HashSet<int> _savedJobs = [];
+    private readonly (string Key,string Name)[] Tabs = [("all","Все вакансии"),("recommendations","Рекомендации"),("internships","Стажировки"),("practice","Практика"),("saved","Избранное"),("applications","Мои отклики")];
+    private readonly string[] Cities = ["Алматы","Астана","Кызылорда","Шымкент","Караганда","Актобе","Атырау","Павлодар","Тараз","Усть-Каменогорск","Другие города"];
+    private readonly (JobCategory Value,string Name)[] Categories = [(JobCategory.IT,"IT и программирование"),(JobCategory.WebDevelopment,"Веб-разработка"),(JobCategory.DataScienceAI,"Data Science и AI"),(JobCategory.Cybersecurity,"Кибербезопасность"),(JobCategory.Design,"Дизайн"),(JobCategory.Marketing,"Маркетинг"),(JobCategory.Finance,"Финансы"),(JobCategory.Accounting,"Бухгалтерия"),(JobCategory.Sales,"Продажи"),(JobCategory.Education,"Образование"),(JobCategory.Engineering,"Инженерия"),(JobCategory.Logistics,"Логистика"),(JobCategory.ProjectManagement,"Управление проектами"),(JobCategory.Administration,"Административная работа"),(JobCategory.Other,"Другое")];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (CurrentUserId is null) return;
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        if (CurrentUserId is null) return;
+        IsLoading = true;
+        try
+        {
+            if (ActiveTab == "saved") Jobs = (await CareerHubService.GetSavedJobsAsync(CurrentUserId)).ToList();
+            else if (ActiveTab == "recommendations") Jobs = (await CareerHubService.GetRecommendationsAsync(CurrentUserId, 20)).ToList();
+            else
+            {
+                if (ActiveTab == "internships") Filters.EmploymentType = JobEmploymentType.Internship;
+                if (ActiveTab == "practice") Filters.EmploymentType = JobEmploymentType.Practice;
+                Jobs = (await CareerHubService.GetJobsAsync(CurrentUserId, Filters)).ToList();
+            }
+            var saved = await CareerHubService.GetSavedJobsAsync(CurrentUserId);
+            _savedJobs = saved.Select(x => x.Id).ToHashSet();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+    private async Task ApplyFilters() => await LoadAsync();
+    private async Task ResetFilters() { Filters = new JobFilterDto(); ActiveTab = "all"; await LoadAsync(); }
+    private async Task ChangeTab(string tab) { ActiveTab = tab; if (tab is not "internships" and not "practice") Filters.EmploymentType = null; await LoadAsync(); }
+    private async Task ToggleSaved(int jobId)
+    {
+        if (CurrentUserId is null) return;
+        try { await CareerHubService.ToggleSavedJobAsync(CurrentUserId, jobId); await LoadAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private static string Initials(string company) => string.Concat(company.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0])));
+    private static string SalaryName(decimal? from, decimal? to)
+    {
+        if (from is null && to is null) return "По договорённости";
+        if (from is null) return $"до {to:N0} ₸";
+        if (to is null) return $"от {from:N0} ₸";
+        return $"{from:N0}–{to:N0} ₸";
+    }
+    private static string EmploymentName(JobEmploymentType type) => type switch { JobEmploymentType.FullTime=>"Полная занятость",JobEmploymentType.PartTime=>"Частичная занятость",JobEmploymentType.Internship=>"Стажировка",JobEmploymentType.Practice=>"Учебная практика",JobEmploymentType.ProjectBased=>"Проектная работа",JobEmploymentType.Freelance=>"Фриланс",_=>type.ToString() };
+    private static string WorkFormatName(JobWorkFormat format) => format switch { JobWorkFormat.Office=>"Офис",JobWorkFormat.Remote=>"Удалённо",JobWorkFormat.Hybrid=>"Гибрид",_=>format.ToString() };
+}

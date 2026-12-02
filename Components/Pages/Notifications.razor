@@ -1,0 +1,36 @@
+@page "/notifications"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject INotificationService NotificationService
+
+<PageTitle>Уведомления</PageTitle>
+<section class="module-header teamfinder-header"><div><span class="badge">Уведомления</span><h1>Центр уведомлений</h1></div><button class="btn btn-secondary" type="button" @onclick="MarkAll">Отметить все прочитанными</button></section>
+<nav class="skillswap-tabs">
+    @foreach (var tab in Tabs) { <button type="button" class="@(ActiveTab == tab.Category ? "active" : null)" @onclick="() => ChangeTab(tab.Category)">@tab.Name</button> }
+</nav>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+@if (Items.Count == 0) { <EmptyState IconName="bell" Title="Уведомлений нет" Description="Новые события появятся здесь." /> }
+else { <div class="request-list">@foreach (var item in Items) { <article class="card notification-card"><span class="badge">@CategoryName(item.Category)</span><h2>@item.Title</h2><p>@item.Body</p><small>@item.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</small><div class="request-actions">@if (!item.IsRead) { <button class="btn btn-secondary" type="button" @onclick="() => MarkRead(item.Id)">Прочитано</button> }@if (!string.IsNullOrWhiteSpace(item.LinkUrl)) { <a class="btn btn-primary" href="@item.LinkUrl">Перейти</a> }<button class="btn btn-secondary" type="button" @onclick="() => Delete(item.Id)">Удалить</button></div></article> }</div><button class="btn btn-secondary" type="button" @onclick="LoadMore">Загрузить ещё</button> }
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private NotificationCategory? ActiveTab;
+    private int Page = 1;
+    private string? ErrorMessage;
+    private List<NotificationDto> Items = [];
+    private readonly (NotificationCategory? Category,string Name)[] Tabs = [(null,"Все"),(NotificationCategory.SkillSwap,"Обмен навыками"),(NotificationCategory.TeamFinder,"Проекты"),(NotificationCategory.CareerHub,"Карьера"),(NotificationCategory.Messages,"Сообщения"),(NotificationCategory.System,"Системные")];
+    protected override async Task OnInitializedAsync(){var state=await AuthenticationStateTask;CurrentUserId=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;await ReloadAsync();}
+    private async Task ReloadAsync(){if(CurrentUserId is null)return;try{Items=(await NotificationService.GetAsync(CurrentUserId,ActiveTab,false,1,20)).ToList();Page=1;}catch(Exception ex){ErrorMessage=ex.Message;}}
+    private async Task LoadMore(){if(CurrentUserId is null)return;Page++;var more=await NotificationService.GetAsync(CurrentUserId,ActiveTab,false,Page,20);Items.AddRange(more);}
+    private async Task ChangeTab(NotificationCategory? category){ActiveTab=category;await ReloadAsync();}
+    private async Task MarkRead(int id){if(CurrentUserId is null)return;await NotificationService.MarkReadAsync(CurrentUserId,id);await ReloadAsync();}
+    private async Task MarkAll(){if(CurrentUserId is null)return;await NotificationService.MarkAllReadAsync(CurrentUserId);await ReloadAsync();}
+    private async Task Delete(int id){if(CurrentUserId is null)return;await NotificationService.DeleteAsync(CurrentUserId,id);await ReloadAsync();}
+    private static string CategoryName(NotificationCategory category)=>category switch{NotificationCategory.SkillSwap=>"Обмен навыками",NotificationCategory.TeamFinder=>"Проекты",NotificationCategory.CareerHub=>"Карьера",NotificationCategory.Messages=>"Сообщения",_=>"Система"};
+}

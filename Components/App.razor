@@ -1,0 +1,33 @@
+﻿@inject NavigationManager Navigation
+
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <BasePath />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["SkillBridge.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet @rendermode="PageRenderMode" />
+    <script src="@Assets["theme.js"]"></script>
+</head>
+
+<body>
+    <Routes @rendermode="PageRenderMode" />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["Components/Account/Shared/PasskeySubmit.razor.js"]" type="module"></script>
+</body>
+
+</html>
+
+@code {
+    private IComponentRenderMode? PageRenderMode =>
+        Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("Account/", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : InteractiveServer;
+}

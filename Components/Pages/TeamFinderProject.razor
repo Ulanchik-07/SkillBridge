@@ -1,0 +1,135 @@
+@page "/teamfinder/project/{ProjectId:int}"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ITeamFinderService TeamFinderService
+@inject NavigationManager Navigation
+
+<PageTitle>@(Project?.Title ?? "Проект") — TeamFinder</PageTitle>
+
+@if (IsLoading)
+{
+    <div class="card user-skeleton profile-loading"></div>
+}
+else if (Project is null)
+{
+    <EmptyState IconName="users" Title="Проект не найден" Description="Проект удалён или ссылка указана неверно." />
+}
+else
+{
+    <section class="profile-header card">
+        <div class="project-icon">@Project.Category[..1]</div>
+        <div class="profile-heading">
+            <span class="badge">@StatusName(Project.Status)</span>
+            <h1>@Project.Title</h1>
+            <p>@Project.OwnerName · @Project.City · @(Project.WorkFormat == WorkFormat.Online ? "Онлайн" : Project.WorkFormat == WorkFormat.Offline ? "Офлайн" : "Гибрид")</p>
+        </div>
+        @if (Project.Match.HasEnoughData)
+        {
+            <div class="completeness"><strong>@Project.Match.Percentage%</strong><span>соответствие · @Project.Match.RecommendedRole</span></div>
+        }
+        else
+        {
+            <div class="completeness"><small>Недостаточно данных для оценки</small></div>
+        }
+    </section>
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+    @if (!string.IsNullOrWhiteSpace(SuccessMessage)) { <div class="skillswap-alert success">@SuccessMessage</div> }
+
+    <div class="profile-grid">
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>О проекте</h2></div></div>
+            <p class="public-profile-description">@(!string.IsNullOrWhiteSpace(Project.FullDescription) ? Project.FullDescription : Project.ShortDescription)</p>
+            @if (!string.IsNullOrWhiteSpace(Project.Goal)) { <h3>Цель</h3><p>@Project.Goal</p> }
+            <div class="skill-block"><span>Необходимые навыки</span><div class="tag-list">@foreach (var skill in Project.Match.MatchedSkills.Concat(Project.Match.MissingSkills).Distinct()) { <span class="skill-tag">@skill</span> }</div></div>
+            @if (Project.Match.MissingSkills.Count > 0) { <p class="match-explanation">Недостающие навыки: @string.Join(", ", Project.Match.MissingSkills)</p> }
+            <h3>Команда · @Project.MemberCount/@Project.MaxMembers</h3>
+            <div class="team-members">@foreach (var member in Project.Members) { <div class="member-row"><Avatar Initials="@Initials(member.DisplayName)" /><div><strong>@member.DisplayName</strong><small>@member.RoleName</small></div>@if (IsOwner && member.UserId != CurrentUserId) { <button class="btn btn-secondary btn-small" type="button" @onclick="() => RemoveMember(member.UserId)">Удалить</button> }</div> }</div>
+        </section>
+        <aside class="profile-side">
+            <section class="card profile-panel">
+                <div class="section-header"><div><h2>Открытые роли</h2></div></div>
+                @foreach (var role in Project.Roles)
+                {
+                    <article class="role-card"><h3>@role.Name</h3><p>@role.Description</p><span class="badge">@role.Slots свободных мест</span><small>@role.RequiredLevel · @role.RequiredSkills</small></article>
+                }
+            </section>
+            @if (IsOwner)
+            {
+                <section class="card profile-panel">
+                    <div class="section-header"><div><h2>Управление проектом</h2></div></div>
+                    <a class="btn btn-secondary" href="/teamfinder/project/@ProjectId/edit">Редактировать проект</a>
+                    @if (Project.Status == ProjectStatus.Recruiting) { <button class="btn btn-secondary" type="button" @onclick="() => ChangeStatus(ProjectStatus.InProgress)">Закрыть набор / перейти в разработку</button> }
+                    else if (Project.Status == ProjectStatus.InProgress) { <button class="btn btn-secondary" type="button" @onclick="() => SetRecruiting(true)">Открыть набор</button> }
+                    <button class="btn btn-primary" type="button" @onclick="() => ChangeStatus(ProjectStatus.Completed)">Завершить проект</button>
+                    <button class="btn btn-secondary" type="button" @onclick="LoadApplications">Входящие заявки</button>
+                </section>
+            }
+            else if (Project.Status is ProjectStatus.Recruiting or ProjectStatus.InProgress)
+            {
+                <button class="btn btn-primary" type="button" @onclick="() => ShowApplication = true">Подать заявку</button>
+            }
+        </aside>
+    </div>
+
+    @if (ShowApplication)
+    {
+        <div class="modal-backdrop" @onclick="() => ShowApplication = false"><section class="card exchange-modal" @onclick:stopPropagation><div class="section-header"><div><h2>Заявка на участие</h2></div><button class="icon-button" type="button" @onclick="() => ShowApplication = false">×</button></div><EditForm Model="Application" OnValidSubmit="ApplyAsync"><div class="form-group"><label>Роль</label><select class="form-control" @bind="Application.ProjectRoleId"><option value="0">Выберите роль</option>@foreach (var role in Project.Roles) { <option value="@role.Id">@role.Name</option> }</select></div><div class="form-group"><label>Мотивация</label><textarea class="form-control profile-textarea" @bind="Application.Motivation"></textarea></div><div class="form-group"><label>Релевантный опыт</label><textarea class="form-control profile-textarea" @bind="Application.Experience"></textarea></div><div class="form-group"><label>Ссылка на портфолио</label><input class="form-control" @bind="Application.PortfolioUrl" /></div><div class="form-group"><label>Краткое сообщение</label><textarea class="form-control" @bind="Application.Message"></textarea></div><div class="modal-actions"><button class="btn btn-secondary" type="button" @onclick="() => ShowApplication = false">Отмена</button><button class="btn btn-primary" type="submit">Отправить заявку</button></div></EditForm></section></div>
+    }
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private ProjectDetailsDto? Project;
+    private string? CurrentUserId;
+    private bool IsLoading = true;
+    private bool IsOwner;
+    private bool ShowApplication;
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    private CreateProjectApplicationDto Application = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(CurrentUserId)) return;
+        try { Project = await TeamFinderService.GetProjectAsync(CurrentUserId, ProjectId); IsOwner = Project?.OwnerId == CurrentUserId; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (CurrentUserId is null) return;
+        try { await TeamFinderService.ApplyAsync(CurrentUserId, ProjectId, Application); SuccessMessage = "Заявка отправлена."; ShowApplication = false; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task ChangeStatus(ProjectStatus status)
+    {
+        if (CurrentUserId is null) return;
+        try { await TeamFinderService.ChangeProjectStatusAsync(CurrentUserId, ProjectId, status); SuccessMessage = "Статус проекта обновлён."; await ReloadAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task SetRecruiting(bool recruiting)
+    {
+        if (CurrentUserId is null) return;
+        try { await TeamFinderService.SetRecruitingAsync(CurrentUserId, ProjectId, recruiting); SuccessMessage = "Набор открыт."; await ReloadAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task RemoveMember(string memberId)
+    {
+        if (CurrentUserId is null) return;
+        try { await TeamFinderService.RemoveMemberAsync(CurrentUserId, ProjectId, memberId); SuccessMessage = "Участник удалён."; await ReloadAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task ReloadAsync() { if (CurrentUserId is not null) Project = await TeamFinderService.GetProjectAsync(CurrentUserId, ProjectId); }
+    private void LoadApplications() => Navigation.NavigateTo($"/teamfinder/project/{ProjectId}/applications");
+    private static string StatusName(ProjectStatus status) => status switch { ProjectStatus.Recruiting => "Набор участников", ProjectStatus.InProgress => "В разработке", ProjectStatus.Completed => "Завершён", ProjectStatus.Archived => "Архивирован", _ => status.ToString() };
+    private static string Initials(string name) => string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0])));
+}

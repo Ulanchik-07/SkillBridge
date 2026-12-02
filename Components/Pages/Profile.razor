@@ -1,0 +1,151 @@
+@page "/profile"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject IUserProfileService ProfileService
+@inject ISkillService SkillService
+
+<PageTitle>Профиль — SkillBridge</PageTitle>
+
+<section class="profile-header card">
+    <Avatar Initials="@Initials" />
+    <div class="profile-heading">
+        <h1>@DisplayName</h1>
+        <p>@(ProfileData.City ?? "Город не указан") · @(ProfileData.University ?? "Университет не указан")</p>
+    </div>
+    <div class="completeness">
+        <strong>@Completeness%</strong><span>заполненность профиля</span>
+        <div class="progress"><span style="width:@Completeness%"></span></div>
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="toast @(IsError ? "toast-error" : null)" role="status">@Message</div>
+}
+
+<div class="profile-grid">
+    <section class="card profile-panel">
+        <div class="section-header"><div><h2>Основная информация</h2><p>Контактные и учебные данные</p></div></div>
+        <EditForm Model="ProfileData" OnValidSubmit="SaveProfile">
+            <DataAnnotationsValidator />
+            <div class="profile-fields">
+                <div class="form-group"><label>Имя</label><InputText class="form-control" @bind-Value="ProfileData.FirstName" /></div>
+                <div class="form-group"><label>Фамилия</label><InputText class="form-control" @bind-Value="ProfileData.LastName" /></div>
+                <div class="form-group"><label>Город</label><InputText class="form-control" @bind-Value="ProfileData.City" /></div>
+                <div class="form-group"><label>Университет</label><InputText class="form-control" @bind-Value="ProfileData.University" /></div>
+                <div class="form-group"><label>Специальность</label><InputText class="form-control" @bind-Value="ProfileData.Specialty" /></div>
+                <div class="form-group"><label>Курс</label><InputNumber class="form-control" @bind-Value="ProfileData.StudyCourse" /></div>
+            </div>
+            <div class="form-group"><label>О себе</label><InputTextArea class="form-control profile-textarea" @bind-Value="ProfileData.Description" /></div>
+            <div class="form-group"><label>Опыт работы</label><InputTextArea class="form-control profile-textarea" @bind-Value="ProfileData.WorkExperience" /></div>
+            <button class="btn btn-primary" type="submit">Сохранить профиль</button>
+        </EditForm>
+    </section>
+
+    <aside class="profile-side">
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>Профессиональные навыки</h2><p>Навыки, которыми владеете</p></div></div>
+            <div class="skill-editor">
+                <select class="form-control" @bind="SelectedKnownSkill"><option value="0">Выберите навык</option>@foreach (var skill in Catalog) { <option value="@skill.Id">@skill.Name</option> }</select>
+                <select class="form-control" @bind="SelectedKnownLevel"><option value="@SkillLevel.Beginner">Beginner</option><option value="@SkillLevel.Intermediate">Intermediate</option><option value="@SkillLevel.Advanced">Advanced</option><option value="@SkillLevel.Expert">Expert</option></select>
+                <button class="btn btn-primary" type="button" @onclick="AddKnownSkill">Добавить</button>
+            </div>
+            <div class="tag-list">@foreach (var skill in KnownSkills) { <span class="skill-tag">@skill.SkillName <small>@skill.Level</small><button type="button" @onclick="() => RemoveSkill(skill)" aria-label="Удалить">×</button></span> }</div>
+        </section>
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>Желаемые навыки</h2><p>Чему хотите научиться</p></div></div>
+            <div class="skill-editor">
+                <select class="form-control" @bind="SelectedWantedSkill"><option value="0">Выберите навык</option>@foreach (var skill in Catalog) { <option value="@skill.Id">@skill.Name</option> }</select>
+                <button class="btn btn-secondary" type="button" @onclick="AddWantedSkill">Добавить</button>
+            </div>
+            <div class="tag-list">@foreach (var skill in WantedSkills) { <span class="skill-tag">@skill.SkillName<button type="button" @onclick="() => RemoveSkill(skill)" aria-label="Удалить">×</button></span> }</div>
+        </section>
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>Интересы</h2></div></div>
+            <div class="interest-editor"><input class="form-control" @bind="InterestName" placeholder="Например, стартапы" /><button class="btn btn-secondary" type="button" @onclick="AddInterest">Добавить</button></div>
+            <div class="tag-list">@foreach (var interest in Interests) { <span class="skill-tag">@interest.Name<button type="button" @onclick="() => RemoveInterest(interest.Id)" aria-label="Удалить">×</button></span> }</div>
+        </section>
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>Социальные ссылки</h2></div></div>
+            <div class="form-group"><label>GitHub</label><InputText class="form-control" @bind-Value="ProfileData.GitHubUrl" /></div>
+            <div class="form-group"><label>LinkedIn</label><InputText class="form-control" @bind-Value="ProfileData.LinkedInUrl" /></div>
+            <div class="form-group"><label>Личный сайт</label><InputText class="form-control" @bind-Value="ProfileData.WebsiteUrl" /></div>
+        </section>
+    </aside>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private ProfileDto ProfileData = new();
+    private IReadOnlyList<Skill> Catalog = [];
+    private IReadOnlyList<UserSkillDto> Skills = [];
+    private IReadOnlyList<InterestDto> Interests = [];
+    private string? UserId;
+    private int SelectedKnownSkill;
+    private int SelectedWantedSkill;
+    private SkillLevel SelectedKnownLevel = SkillLevel.Beginner;
+    private string InterestName = "";
+    private string? Message;
+    private bool IsError;
+    private IReadOnlyList<UserSkillDto> KnownSkills => Skills.Where(x => !x.IsWanted).ToList();
+    private IReadOnlyList<UserSkillDto> WantedSkills => Skills.Where(x => x.IsWanted).ToList();
+    private int Completeness;
+    private string DisplayName => string.Join(" ", new[] { ProfileData.FirstName, ProfileData.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } name ? name : "Пользователь";
+    private string Initials => string.Join("", new[] { ProfileData.FirstName, ProfileData.LastName }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => char.ToUpper(x![0]))) is { Length: > 0 } value ? value[..Math.Min(2, value.Length)] : "SB";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        UserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(UserId)) return;
+        Catalog = await SkillService.GetCatalogAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (UserId is null) return;
+        ProfileData = await ProfileService.GetProfileAsync(UserId) ?? ProfileData;
+        Skills = await ProfileService.GetSkillsAsync(UserId);
+        Interests = await ProfileService.GetInterestsAsync(UserId);
+        Completeness = ProfileService.CalculateProfileCompleteness(ProfileData, Skills, Interests);
+    }
+
+    private async Task SaveProfile()
+    {
+        if (UserId is null) return;
+        try { await ProfileService.SaveProfileAsync(UserId, ProfileData); await LoadAsync(); Message = "Профиль успешно сохранён."; IsError = false; }
+        catch (Exception ex) { Message = ex.Message; IsError = true; }
+    }
+
+    private async Task AddKnownSkill() => await AddSkill(SelectedKnownSkill, SelectedKnownLevel, false);
+    private async Task AddWantedSkill() => await AddSkill(SelectedWantedSkill, SkillLevel.Beginner, true);
+    private async Task AddSkill(int skillId, SkillLevel level, bool wanted)
+    {
+        if (UserId is null || skillId == 0) { Message = "Выберите навык."; IsError = true; return; }
+        try { await ProfileService.AddSkillAsync(UserId, skillId, level, wanted); await LoadAsync(); Message = "Навык добавлен."; IsError = false; }
+        catch (Exception ex) { Message = ex.Message; IsError = true; }
+    }
+    private async Task RemoveSkill(UserSkillDto skill)
+    {
+        if (UserId is null) return;
+        await ProfileService.RemoveSkillAsync(UserId, skill.SkillId, skill.IsWanted);
+        await LoadAsync();
+    }
+    private async Task AddInterest()
+    {
+        if (UserId is null) return;
+        try { await ProfileService.AddInterestAsync(UserId, InterestName); InterestName = ""; await LoadAsync(); Message = "Интерес добавлен."; IsError = false; }
+        catch (Exception ex) { Message = ex.Message; IsError = true; }
+    }
+    private async Task RemoveInterest(int id)
+    {
+        if (UserId is null) return;
+        await ProfileService.RemoveInterestAsync(UserId, id); await LoadAsync();
+    }
+}

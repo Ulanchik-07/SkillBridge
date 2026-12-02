@@ -1,0 +1,109 @@
+@page "/teamfinder/project/{ProjectId:int}/edit"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ITeamFinderService TeamFinderService
+@inject NavigationManager Navigation
+
+<PageTitle>Редактировать проект — TeamFinder</PageTitle>
+<section class="module-header"><span class="badge">Редактирование</span><h1>Редактировать проект</h1></section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+@if (!string.IsNullOrWhiteSpace(SuccessMessage)) { <div class="skillswap-alert success">@SuccessMessage</div> }
+
+<div class="profile-grid">
+    <section class="card profile-panel">
+        <EditForm Model="Model" OnValidSubmit="SaveAsync">
+            <div class="profile-fields">
+                <div class="form-group"><label>Название</label><InputText class="form-control" @bind-Value="Model.Title" /></div>
+                <div class="form-group"><label>Категория</label><InputText class="form-control" @bind-Value="Model.Category" /></div>
+                <div class="form-group"><label>Город</label><InputText class="form-control" @bind-Value="Model.City" /></div>
+                <div class="form-group"><label>Формат</label><InputSelect class="form-control" @bind-Value="Model.WorkFormat"><option value="@WorkFormat.Online">Онлайн</option><option value="@WorkFormat.Offline">Офлайн</option><option value="@WorkFormat.Hybrid">Гибридный</option></InputSelect></div>
+                <div class="form-group"><label>Максимум участников</label><InputNumber class="form-control" @bind-Value="Model.MaxMembers" /></div>
+                <div class="form-group"><label>Срок завершения</label><InputDate class="form-control" @bind-Value="Model.TargetEndUtc" /></div>
+            </div>
+            <div class="form-group"><label>Краткое описание</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Description" /></div>
+            <div class="form-group"><label>Полное описание</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.FullDescription" /></div>
+            <div class="form-group"><label>Цель</label><InputTextArea class="form-control profile-textarea" @bind-Value="Model.Goal" /></div>
+            <div class="profile-fields"><div class="form-group"><label>GitHub</label><InputText class="form-control" @bind-Value="Model.GithubUrl" /></div><div class="form-group"><label>Сайт</label><InputText class="form-control" @bind-Value="Model.ExternalUrl" /></div></div>
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+        </EditForm>
+    </section>
+    <aside class="profile-side">
+        <section class="card profile-panel">
+            <div class="section-header"><div><h2>Роли</h2></div><button class="btn btn-secondary btn-small" type="button" @onclick="AddRoleAsync">Добавить</button></div>
+            @foreach (var role in Roles)
+            {
+                <div class="role-editor">
+                    <div class="form-group"><label>Название</label><input class="form-control" @bind="role.Name" /></div>
+                    <div class="form-group"><label>Навыки</label><input class="form-control" @bind="role.RequiredSkills" /></div>
+                    <div class="form-group"><label>Мест</label><input type="number" class="form-control" @bind="role.Slots" /></div>
+                    <div class="request-actions"><button class="btn btn-primary" type="button" @onclick="() => SaveRoleAsync(role)">Сохранить роль</button><button class="btn btn-secondary" type="button" @onclick="() => RemoveRoleAsync(role)">Удалить</button></div>
+                </div>
+            }
+        </section>
+    </aside>
+</div>
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private UpdateProjectDto Model = new();
+    private List<CreateProjectRoleDto> Roles = [];
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        if (CurrentUserId is null) return;
+        try
+        {
+            var project = await TeamFinderService.GetProjectAsync(CurrentUserId, ProjectId);
+            if (project is null) { ErrorMessage = "Проект не найден."; return; }
+            Model = new UpdateProjectDto { Title = project.Title, Description = project.ShortDescription, FullDescription = project.FullDescription, Goal = project.Goal, Category = project.Category, WorkFormat = project.WorkFormat, City = project.City, MaxMembers = project.MaxMembers, TargetEndUtc = project.TargetEndUtc, GithubUrl = project.GithubUrl, ExternalUrl = project.ExternalUrl };
+            Roles = project.Roles.Select(x => new CreateProjectRoleDto { Name = x.Name, Description = x.Description, RequiredSkills = x.RequiredSkills, RequiredLevel = x.RequiredLevel, Slots = x.Slots }).ToList();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task SaveAsync()
+    {
+        if (CurrentUserId is null) return;
+        try { await TeamFinderService.UpdateProjectAsync(CurrentUserId, ProjectId, Model); SuccessMessage = "Проект сохранён."; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task AddRoleAsync()
+    {
+        if (CurrentUserId is null) return;
+        var role = new CreateProjectRoleDto { Name = "Новая роль", Slots = 1 };
+        try { await TeamFinderService.AddRoleAsync(CurrentUserId, ProjectId, role); await LoadAsync(); SuccessMessage = "Роль добавлена."; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task SaveRoleAsync(CreateProjectRoleDto role)
+    {
+        if (CurrentUserId is null) return;
+        var project = await TeamFinderService.GetProjectAsync(CurrentUserId, ProjectId);
+        var existing = project?.Roles.FirstOrDefault(x => x.Name == role.Name);
+        if (existing is null) { ErrorMessage = "Не удалось определить роль."; return; }
+        try { await TeamFinderService.UpdateRoleAsync(CurrentUserId, existing.Id, role); SuccessMessage = "Роль обновлена."; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task RemoveRoleAsync(CreateProjectRoleDto role)
+    {
+        if (CurrentUserId is null) return;
+        var project = await TeamFinderService.GetProjectAsync(CurrentUserId, ProjectId);
+        var existing = project?.Roles.FirstOrDefault(x => x.Name == role.Name);
+        if (existing is null) return;
+        try { await TeamFinderService.RemoveRoleAsync(CurrentUserId, existing.Id); Roles.Remove(role); SuccessMessage = "Роль удалена."; }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+}

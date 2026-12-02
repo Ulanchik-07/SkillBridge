@@ -1,0 +1,51 @@
+<div class="sidebar-brand">
+    <a href="/dashboard" aria-label="SkillBridge — на главную"><span class="brand-mark">S</span>@if (!Collapsed) { <span class="brand-name">SkillBridge</span> }</a>
+</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+    <NavLink href="/dashboard" class="sidebar-link" Match="NavLinkMatch.All" title="Главная"><Icon Name="grid" /><span>Главная</span></NavLink>
+    <NavLink href="/skillswap" class="sidebar-link" title="SkillSwap"><Icon Name="repeat" /><span>SkillSwap</span></NavLink>
+    <NavLink href="/teamfinder" class="sidebar-link" title="TeamFinder"><Icon Name="users" /><span>TeamFinder</span></NavLink>
+    <NavLink href="/careerhub" class="sidebar-link" title="CareerHub"><Icon Name="briefcase" /><span>CareerHub</span></NavLink>
+    <NavLink href="/portfolio" class="sidebar-link" title="Портфолио"><Icon Name="folder" /><span>Портфолио</span></NavLink>
+    <NavLink href="/smart-match" class="sidebar-link" title="Smart Match"><Icon Name="grid" /><span>Smart Match</span></NavLink>
+    <div class="sidebar-divider"></div>
+    <NavLink href="/messages" class="sidebar-link" title="Сообщения"><Icon Name="message" /><span>Сообщения</span>@if (UnreadMessages > 0) { <span class="unread-count">@UnreadMessages</span> }</NavLink>
+    <NavLink href="/notifications" class="sidebar-link" title="Уведомления"><Icon Name="bell" /><span>Уведомления</span></NavLink>
+    <NavLink href="/settings" class="sidebar-link" title="Настройки"><Icon Name="settings" /><span>Настройки</span></NavLink>
+    <AuthorizeView Roles="Admin">
+        <Authorized>
+            <NavLink href="/admin" class="sidebar-link" title="Администрирование"><Icon Name="settings" /><span>Администрирование</span></NavLink>
+        </Authorized>
+    </AuthorizeView>
+</nav>
+<div class="sidebar-user">
+    <Avatar Initials="SB" />
+    @if (!Collapsed)
+    {
+        <div class="sidebar-user-info"><strong>Пользователь</strong><small>Demo аккаунт</small></div>
+        <form action="/Account/Logout" method="post" class="logout-form">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="" />
+            <button type="submit" class="icon-button" title="Выйти" aria-label="Выйти"><Icon Name="logout" /></button>
+        </form>
+    }
+</div>
+@code
+{
+    [Parameter] public bool Collapsed { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private int UnreadMessages;
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        var userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(userId)) return;
+        var conversations = await MessageService.GetConversationsAsync(userId);
+        UnreadMessages = conversations.Sum(x => x.UnreadCount);
+    }
+}
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.Interfaces
+@inject AuthenticationStateProvider Authentication
+@inject IMessageService MessageService
+

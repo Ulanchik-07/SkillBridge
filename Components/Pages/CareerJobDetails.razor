@@ -1,0 +1,89 @@
+@page "/careerhub/job/{JobId:int}"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ICareerHubService CareerHubService
+
+<PageTitle>@(Job?.Title ?? "Вакансия") — CareerHub</PageTitle>
+@if (IsLoading)
+{
+    <div class="card user-skeleton profile-loading"></div>
+}
+else if (Job is null)
+{
+    <EmptyState IconName="briefcase" Title="Вакансия недоступна" Description="Вакансия закрыта, удалена или ссылка указана неверно." />
+}
+else
+{
+    <section class="profile-header card">
+        <span class="company-logo">@Initials(Job.CompanyName)</span>
+        <div class="profile-heading"><h1>@Job.Title</h1><p>@Job.CompanyName · @Job.City · @WorkFormatName(Job.WorkFormat)</p><span class="badge">@EmploymentName(Job.EmploymentType)</span></div>
+        <div class="completeness"><strong>@(Job.Match.HasEnoughData ? $"{Job.Match.Percentage}%" : "—")</strong><span>@(Job.Match.HasEnoughData ? "соответствие" : "Недостаточно данных")</span></div>
+    </section>
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+    @if (!string.IsNullOrWhiteSpace(SuccessMessage)) { <div class="skillswap-alert success">@SuccessMessage</div> }
+    <div class="profile-grid">
+        <section class="card profile-panel">
+            <h2>Описание</h2><p class="public-profile-description">@(!string.IsNullOrWhiteSpace(Job.FullDescription) ? Job.FullDescription : Job.Description)</p>
+            @if (!string.IsNullOrWhiteSpace(Job.Responsibilities)) { <h3>Обязанности</h3><p>@Job.Responsibilities</p> }
+            @if (!string.IsNullOrWhiteSpace(Job.Requirements)) { <h3>Требования</h3><p>@Job.Requirements</p> }
+            @if (!string.IsNullOrWhiteSpace(Job.Conditions)) { <h3>Условия</h3><p>@Job.Conditions</p> }
+            <h3>Навыки</h3><div class="tag-list">@if (!string.IsNullOrWhiteSpace(Job.RequiredSkills)) { @foreach (var skill in Job.RequiredSkills.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) { <span class="skill-tag">@skill</span> } }</div>
+        </section>
+        <aside class="profile-side">
+            <section class="card profile-panel">
+                <h2>Карьерная информация</h2>
+                <p><strong>Зарплата:</strong> @SalaryName(Job.SalaryFrom,Job.SalaryTo)</p>
+                <p><strong>Опыт:</strong> @ExperienceName(Job.ExperienceLevel)</p>
+                <p><strong>График:</strong> @(Job.Schedule ?? "Не указан")</p>
+                @if (Job.FlexibleSchedule) { <span class="badge">Гибкий график</span> }
+                <p><strong>Опубликовано:</strong> @Job.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy")</p>
+                @if (Job.ApplicationDeadlineUtc.HasValue) { <p><strong>Приём откликов до:</strong> @Job.ApplicationDeadlineUtc.Value.ToLocalTime().ToString("dd.MM.yyyy")</p> }
+                @if (Job.IsDemo) { <small class="demo-mark">Учебная демонстрационная вакансия</small> }
+                <button class="btn btn-primary" type="button" @onclick="() => ShowApplication = true">Откликнуться</button>
+                <button class="btn btn-secondary" type="button" @onclick="ToggleSaved">@(_isSaved ? "Удалить из избранного" : "В избранное")</button>
+            </section>
+            @if (Job.Match.MissingSkills.Count > 0)
+            {
+                <section class="card profile-panel"><h2>Развитие навыков</h2><p>Недостающие навыки: @string.Join(", ", Job.Match.MissingSkills)</p><a class="btn btn-secondary" href="/skillswap">Найти партнёра в SkillSwap</a><a class="btn btn-secondary" href="/teamfinder">Найти проект в TeamFinder</a></section>
+            }
+        </aside>
+    </div>
+    @if (ShowApplication)
+    {
+        <div class="modal-backdrop" @onclick="() => ShowApplication=false"><section class="card exchange-modal" @onclick:stopPropagation><div class="section-header"><div><h2>Отклик на вакансию</h2><p>@Job.Title</p></div><button class="icon-button" type="button" @onclick="() => ShowApplication=false">×</button></div><div class="form-group"><label>Краткая информация о себе</label><textarea class="form-control profile-textarea" @bind="Application.About"></textarea></div><div class="form-group"><label>Мотивационное письмо</label><textarea class="form-control profile-textarea" @bind="Application.CoverLetter"></textarea></div><div class="form-group"><label>Релевантный опыт</label><textarea class="form-control profile-textarea" @bind="Application.Experience"></textarea></div><div class="form-group"><label>Портфолио</label><input class="form-control" @bind="Application.PortfolioUrl" /></div><div class="form-group"><label>GitHub</label><input class="form-control" @bind="Application.GitHubUrl" /></div><div class="form-group"><label>Предпочтительный способ связи</label><input class="form-control" @bind="Application.PreferredContact" /></div><div class="modal-actions"><button class="btn btn-secondary" type="button" @onclick="() => ShowApplication=false">Отмена</button><button class="btn btn-primary" type="button" @onclick="SendApplication">Отправить отклик</button></div></section></div>
+    }
+}
+
+@code {
+    [Parameter] public int JobId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private JobDetailsDto? Job;
+    private string? CurrentUserId;
+    private bool IsLoading=true;
+    private bool ShowApplication;
+    private bool _isSaved;
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    private CreateJobApplicationDto Application = new();
+    protected override async Task OnParametersSetAsync()
+    {
+        var state=await AuthenticationStateTask;
+        CurrentUserId=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (CurrentUserId is null) return;
+        try { Job=await CareerHubService.GetJobAsync(CurrentUserId,JobId); _isSaved=Job?.IsSaved??false; }
+        catch(Exception ex){ErrorMessage=ex.Message;}
+        finally{IsLoading=false;}
+    }
+    private async Task ToggleSaved(){if(CurrentUserId is null)return;try{await CareerHubService.ToggleSavedJobAsync(CurrentUserId,JobId);_isSaved=!_isSaved;}catch(Exception ex){ErrorMessage=ex.Message;}}
+    private async Task SendApplication(){if(CurrentUserId is null)return;try{await CareerHubService.ApplyAsync(CurrentUserId,JobId,Application);SuccessMessage="Отклик отправлен.";ShowApplication=false;}catch(Exception ex){ErrorMessage=ex.Message;}}
+    private static string Initials(string company)=>string.Concat(company.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x=>char.ToUpper(x[0])));
+    private static string SalaryName(decimal? from,decimal? to){if(from is null&&to is null)return "По договорённости";if(from is null)return $"до {to:N0} ₸";if(to is null)return $"от {from:N0} ₸";return $"{from:N0}–{to:N0} ₸";}
+    private static string WorkFormatName(JobWorkFormat f)=>f switch{JobWorkFormat.Office=>"Офис",JobWorkFormat.Remote=>"Удалённо",JobWorkFormat.Hybrid=>"Гибрид",_=>f.ToString()};
+    private static string EmploymentName(JobEmploymentType t)=>t switch{JobEmploymentType.FullTime=>"Полная занятость",JobEmploymentType.PartTime=>"Частичная занятость",JobEmploymentType.Internship=>"Стажировка",JobEmploymentType.Practice=>"Учебная практика",JobEmploymentType.ProjectBased=>"Проектная работа",JobEmploymentType.Freelance=>"Фриланс",_=>t.ToString()};
+    private static string ExperienceName(JobExperienceLevel e)=>e switch{JobExperienceLevel.NoExperience=>"Без опыта",JobExperienceLevel.Intern=>"Intern",JobExperienceLevel.Junior=>"Junior",JobExperienceLevel.Middle=>"Middle",JobExperienceLevel.Senior=>"Senior",_=>e.ToString()};
+}

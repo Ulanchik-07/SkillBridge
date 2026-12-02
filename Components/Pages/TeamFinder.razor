@@ -1,0 +1,149 @@
+@page "/teamfinder"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@using SkillBridge.Models
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ITeamFinderService TeamFinderService
+
+<PageTitle>TeamFinder — найди свою команду</PageTitle>
+<section class="module-header teamfinder-header">
+    <div><span class="badge">TeamFinder</span><h1>TeamFinder — найди свою команду</h1><p>Находи единомышленников, участвуй в интересных проектах и получай реальный профессиональный опыт.</p></div>
+    <a class="btn btn-primary" href="/teamfinder/create">Создать проект</a>
+</section>
+
+<section class="stats-grid skillswap-stats">
+    <article class="card stat-card"><span>Доступные проекты</span><strong>@Statistics.AvailableProjects</strong></article>
+    <article class="card stat-card"><span>Мои команды</span><strong>@Statistics.MyTeams</strong></article>
+    <article class="card stat-card"><span>Активные заявки</span><strong>@Statistics.ActiveApplications</strong></article>
+    <article class="card stat-card"><span>Завершённые проекты</span><strong>@Statistics.CompletedProjects</strong></article>
+</section>
+
+<nav class="skillswap-tabs" aria-label="Разделы TeamFinder">
+    @foreach (var tab in Tabs)
+    {
+        <button type="button" class="@(ActiveTab == tab.Key ? "active" : null)" @onclick="() => ChangeTab(tab.Key)">@tab.Name</button>
+    }
+</nav>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+
+<div class="skillswap-layout">
+    <aside class="card skillswap-filters">
+        <div class="section-header"><div><h2>Фильтры</h2></div></div>
+        <div class="form-group"><label>Поиск</label><input class="form-control" @bind="Filters.Search" placeholder="Название, описание или роль" /></div>
+        <div class="form-group"><label>Категория</label><select class="form-control" @bind="Filters.Category"><option value="">Все категории</option>@foreach (var category in Categories) { <option value="@category">@category</option> }</select></div>
+        <div class="form-group"><label>Город</label><input class="form-control" @bind="Filters.City" /></div>
+        <div class="form-group"><label>Формат</label><select class="form-control" @bind="Filters.WorkFormat"><option value="">Любой</option><option value="@WorkFormat.Online">Онлайн</option><option value="@WorkFormat.Offline">Офлайн</option><option value="@WorkFormat.Hybrid">Гибридный</option></select></div>
+        <div class="form-group"><label>Навык</label><input class="form-control" @bind="Filters.RequiredSkill" placeholder="C#, Figma..." /></div>
+        <label class="form-check"><input type="checkbox" @bind="Filters.OnlyWithOpenSlots" /> Только свободные места</label>
+        <div class="form-group"><label>Совместимость от @Filters.MinimumMatch%</label><input type="range" min="0" max="100" step="10" @bind="Filters.MinimumMatch" /></div>
+        <div class="form-group"><label>Сортировка</label><select class="form-control" @bind="Filters.SortBy"><option value="recent">Сначала новые</option><option value="match">По соответствию</option><option value="name">По названию</option></select></div>
+        <button class="btn btn-primary" type="button" @onclick="ApplyFilters">Применить</button>
+        <button class="btn btn-secondary reset-filter" type="button" @onclick="ResetFilters">Сбросить</button>
+    </aside>
+
+    <section>
+        @if (IsLoading)
+        {
+            <div class="skillswap-grid"><div class="card user-skeleton"></div><div class="card user-skeleton"></div></div>
+        }
+        else if (Projects.Count == 0)
+        {
+            <EmptyState IconName="users" Title="Проекты не найдены" Description="Измените фильтры или создайте новый проект." ActionText="Создать проект" OnAction="@(() => Navigation.NavigateTo("/teamfinder/create"))" />
+        }
+        else
+        {
+            <div class="skillswap-grid">
+                @foreach (var project in Projects)
+                {
+                    <article class="card project-card">
+                        <div class="project-card-top"><span class="project-icon">@project.Category[..1]</span><span class="badge @StatusClass(project.Status)">@StatusName(project.Status)</span></div>
+                        <h2>@project.Title</h2>
+                        <p class="user-meta">@project.OwnerName · @project.City · @(project.WorkFormat == WorkFormat.Online ? "Онлайн" : project.WorkFormat == WorkFormat.Offline ? "Офлайн" : "Гибрид")</p>
+                        <p class="user-description">@project.ShortDescription</p>
+                        <div class="skill-block"><span>Открытые роли</span><div class="tag-list">@foreach (var role in project.Roles.Take(4)) { <span class="skill-tag">@role.Name</span> }</div></div>
+                        <div class="project-progress"><span>Команда @project.MemberCount/@project.MaxMembers</span><div class="progress"><span style="width:@TeamPercent(project)%"></span></div></div>
+                        <div class="project-match">
+                            @if (project.Match.HasEnoughData) { <strong>@project.Match.Percentage% соответствие</strong><small>@project.Match.RecommendedRole</small> }
+                            else { <small>Недостаточно данных для оценки</small> }
+                        </div>
+                        <div class="user-card-actions"><a class="btn btn-secondary" href="/teamfinder/project/@project.Id">Подробнее</a><a class="btn btn-primary" href="/teamfinder/project/@project.Id">Подать заявку</a></div>
+                        @if (project.IsDemo) { <small class="demo-mark">Учебный демонстрационный проект</small> }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+    private string? CurrentUserId;
+    private string ActiveTab = "all";
+    private bool IsLoading = true;
+    private string? ErrorMessage;
+    private TeamFinderStatisticsDto Statistics = new(0,0,0,0);
+    private ProjectFilterDto Filters = new();
+    private List<ProjectDto> Projects = [];
+    private readonly (string Key,string Name)[] Tabs = [("all","Все проекты"),("recommendations","Рекомендации"),("mine","Мои проекты"),("teams","Мои команды"),("applications","Мои заявки"),("completed","Завершённые")];
+    private readonly string[] Categories = ["IT","Веб-разработка","Мобильные приложения","Искусственный интеллект","Дизайн","Бизнес","Маркетинг","Стартапы","Хакатоны","Университетские проекты","Исследовательские проекты","Социальные проекты","Другое"];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrWhiteSpace(CurrentUserId)) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (CurrentUserId is null) return;
+        IsLoading = true;
+        try
+        {
+            Statistics = await TeamFinderService.GetStatisticsAsync(CurrentUserId);
+            Projects = (await TeamFinderService.GetProjectsAsync(CurrentUserId, Filters)).ToList();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+
+    private async Task ApplyFilters() => await LoadAsync();
+    private async Task ResetFilters() { Filters = new ProjectFilterDto(); await LoadAsync(); }
+    private async Task ChangeTab(string tab)
+    {
+        ActiveTab = tab;
+        if (CurrentUserId is null) return;
+        IsLoading = true;
+        try
+        {
+            Projects = tab switch
+            {
+                "mine" => (await TeamFinderService.GetMyProjectsAsync(CurrentUserId)).ToList(),
+                "teams" => (await TeamFinderService.GetMyTeamsAsync(CurrentUserId)).ToList(),
+                "recommendations" => (await TeamFinderService.GetProjectsAsync(CurrentUserId, new ProjectFilterDto { SortBy = "match" })).ToList(),
+                "completed" => (await TeamFinderService.GetProjectsAsync(CurrentUserId, new ProjectFilterDto { Status = ProjectStatus.Completed })).ToList(),
+                "applications" => await LoadApplicationProjectsAsync(),
+                _ => (await TeamFinderService.GetProjectsAsync(CurrentUserId, Filters)).ToList()
+            };
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        finally { IsLoading = false; }
+    }
+    private async Task<List<ProjectDto>> LoadApplicationProjectsAsync()
+    {
+        if (CurrentUserId is null) return [];
+        var applications = await TeamFinderService.GetMyApplicationsAsync(CurrentUserId);
+        var ids = applications.Select(x => x.ProjectId).Distinct().ToHashSet();
+        var all = await TeamFinderService.GetProjectsAsync(CurrentUserId, new ProjectFilterDto());
+        return all.Where(x => ids.Contains(x.Id)).ToList();
+    }
+    private static int TeamPercent(ProjectDto project) => project.MaxMembers == 0 ? 0 : Math.Clamp(project.MemberCount * 100 / project.MaxMembers,0,100);
+    private static string StatusName(ProjectStatus status) => status switch { ProjectStatus.Recruiting => "Набор участников", ProjectStatus.InProgress => "В разработке", ProjectStatus.Completed => "Завершён", ProjectStatus.Archived => "Архивирован", _ => status.ToString() };
+    private static string StatusClass(ProjectStatus status) => status == ProjectStatus.Completed ? "status-completed" : status == ProjectStatus.Archived ? "status-archived" : status == ProjectStatus.InProgress ? "status-progress" : "";
+}

@@ -1,0 +1,112 @@
+@page "/messages"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject IMessageService MessageService
+@implements IDisposable
+
+<PageTitle>Сообщения</PageTitle>
+<section class="messages-layout card">
+    <aside class="conversation-list">
+        <div class="section-header"><div><h1>Сообщения</h1></div></div>
+        <input class="form-control" @bind="Search" placeholder="Поиск по диалогам" />
+        @foreach (var conversation in FilteredConversations)
+        {
+            <button type="button" class="conversation-item @(ActiveConversationId == conversation.Id ? "active" : null)" @onclick="() => OpenConversation(conversation.Id)">
+                <Avatar Initials="@Initials(conversation.ParticipantName)" />
+                <div><strong>@conversation.ParticipantName</strong><small>@conversation.LastMessage</small></div>
+                @if (conversation.UnreadCount > 0) { <span class="unread-count">@conversation.UnreadCount</span> }
+            </button>
+        }
+        @if (FilteredConversations.Count == 0) { <EmptyState IconName="message" Title="Диалогов нет" Description="Напишите пользователю из его публичного профиля." /> }
+    </aside>
+    <section class="chat-panel">
+        @if (ActiveConversationId is null)
+        {
+            <EmptyState IconName="message" Title="Выберите диалог" Description="История переписки появится в этой области." />
+        }
+        else
+        {
+            <div class="chat-header"><Avatar Initials="@Initials(ActiveName)" /><div><strong>@ActiveName</strong><a href="/users/@ActiveUserId">Открыть профиль</a></div></div>
+            <div class="chat-history">
+                @foreach (var message in ChatMessages)
+                {
+                    <article class="chat-message @(message.SenderId == CurrentUserId ? "outgoing" : "incoming")">
+                        <p>@message.Text</p><small>@message.SentAtUtc.ToLocalTime().ToString("dd.MM HH:mm") @(!message.IsRead ? "" : "· прочитано")</small>
+                    </article>
+                }
+            </div>
+            <div class="chat-compose"><input class="form-control" @bind="Draft" @bind:event="oninput" placeholder="Введите сообщение" /><button class="btn btn-primary" type="button" @onclick="SendAsync">Отправить</button></div>
+        }
+    </section>
+</section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private int? ActiveConversationId;
+    private string ActiveName = "";
+    private string? ActiveUserId;
+    private string Search = "";
+    private string Draft = "";
+    private string? ErrorMessage;
+    private List<ConversationDto> Conversations = [];
+    private List<MessageDto> ChatMessages = [];
+    private readonly CancellationTokenSource _refreshSource = new();
+    private List<ConversationDto> FilteredConversations => string.IsNullOrWhiteSpace(Search) ? Conversations :
+        Conversations.Where(x => x.ParticipantName.Contains(Search, StringComparison.OrdinalIgnoreCase)).ToList();
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        await LoadAsync();
+        _ = RefreshAsync();
+    }
+    private async Task LoadAsync()
+    {
+        if (CurrentUserId is null) return;
+        try { Conversations = (await MessageService.GetConversationsAsync(CurrentUserId)).ToList(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task OpenConversation(int id)
+    {
+        if (CurrentUserId is null) return;
+        ActiveConversationId = id;
+        var conversation = Conversations.FirstOrDefault(x => x.Id == id);
+        if (conversation is not null) { ActiveName = conversation.ParticipantName; ActiveUserId = conversation.ParticipantId; }
+        try
+        {
+            ChatMessages = (await MessageService.GetMessagesAsync(CurrentUserId, id)).ToList();
+            await MessageService.MarkReadAsync(CurrentUserId, id);
+            await LoadAsync();
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task SendAsync()
+    {
+        if (CurrentUserId is null || ActiveConversationId is null) return;
+        try { await MessageService.SendAsync(CurrentUserId, ActiveConversationId.Value, Draft); Draft = ""; ChatMessages = (await MessageService.GetMessagesAsync(CurrentUserId, ActiveConversationId.Value)).ToList(); await LoadAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private static string Initials(string name) => name.Length > 0 ? string.Concat(name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpper(x[0]))) : "SB";
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            while (!_refreshSource.IsCancellationRequested)
+            {
+                await Task.Delay(5000, _refreshSource.Token);
+                await LoadAsync();
+                if (CurrentUserId is not null && ActiveConversationId.HasValue)
+                    ChatMessages = (await MessageService.GetMessagesAsync(CurrentUserId, ActiveConversationId.Value)).ToList();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+    public void Dispose() => _refreshSource.Cancel();
+}

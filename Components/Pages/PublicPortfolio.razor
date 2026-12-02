@@ -1,0 +1,13 @@
+@page "/portfolio/{UserId}"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject IPortfolioService PortfolioService
+@inject IUserProfileService ProfileService
+
+<PageTitle>Публичное портфолио</PageTitle>
+@if(IsLoading){<div class="card user-skeleton profile-loading"></div>}else{<section class="profile-header card"><Avatar Initials="@Initials"/><div class="profile-heading"><h1>@DisplayName</h1><p>@Profile.City · @Profile.University · @Profile.Specialty</p></div></section><div class="profile-grid"><section class="card profile-panel"><h2>О пользователе</h2><p>@Profile.Description</p><h2>Проекты</h2>@if(Items.Count==0){<p>Публичные проекты не найдены.</p>}else{@foreach(var item in Items){<article class="role-card"><h3>@item.Title</h3><p>@item.ShortDescription</p><div class="tag-list">@foreach(var skill in item.SkillNames){<span class="skill-tag">@skill</span>}</div></article>}}</section><aside class="profile-side"><section class="card profile-panel"><h2>Навыки</h2><div class="tag-list">@foreach(var skill in Skills){<span class="skill-tag">@skill.SkillName</span>}</div></section></aside></div>}
+@code{[Parameter]public string UserId{get;set;}="";[CascadingParameter]private Task<AuthenticationState>AuthenticationStateTask{get;set;}=default!;private bool IsLoading=true;private ProfileDto Profile=new();private IReadOnlyList<PortfolioItemDto>Items=[];private IReadOnlyList<UserSkillDto>Skills=[];protected override async Task OnParametersSetAsync(){await AuthenticationStateTask;Profile=await ProfileService.GetProfileAsync(UserId)??new();Items=await PortfolioService.GetPublicItemsAsync(UserId);Skills=await ProfileService.GetSkillsAsync(UserId);IsLoading=false;}private string DisplayName=>string.Join(" ",new[]{Profile.FirstName,Profile.LastName}.Where(x=>!string.IsNullOrWhiteSpace(x)));private string Initials=>DisplayName.Length>0?string.Concat(DisplayName.Split(' ').Take(2).Select(x=>char.ToUpper(x[0]))):"SB";}

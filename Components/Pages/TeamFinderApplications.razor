@@ -1,0 +1,56 @@
+@page "/teamfinder/project/{ProjectId:int}/applications"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ITeamFinderService TeamFinderService
+
+<PageTitle>Заявки проекта — TeamFinder</PageTitle>
+<section class="module-header"><span class="badge">Управление заявками</span><h1>Заявки на участие</h1><p>Просмотрите кандидатов и управляйте статусами заявок.</p></section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+@if (!string.IsNullOrWhiteSpace(SuccessMessage)) { <div class="skillswap-alert success">@SuccessMessage</div> }
+@if (Applications.Count == 0) { <EmptyState IconName="users" Title="Заявок пока нет" Description="Новые заявки участников появятся здесь." /> }
+else
+{
+    <div class="request-list">
+        @foreach (var application in Applications)
+        {
+            <article class="card request-card">
+                <div><span class="badge">@StatusName(application.Status)</span><h2>@application.ApplicantName</h2><p><strong>@application.ProjectRoleName</strong> · @application.Match.Percentage% соответствие</p></div>
+                @if (!string.IsNullOrWhiteSpace(application.Motivation)) { <p><strong>Мотивация:</strong> @application.Motivation</p> }
+                @if (!string.IsNullOrWhiteSpace(application.Experience)) { <p><strong>Опыт:</strong> @application.Experience</p> }
+                @if (!string.IsNullOrWhiteSpace(application.PortfolioUrl)) { <a href="@application.PortfolioUrl" target="_blank" rel="noopener">Портфолио</a> }
+                @if (application.Status == SkillBridge.Models.ApplicationStatus.Pending)
+                {
+                    <div class="request-actions"><button class="btn btn-primary" type="button" @onclick="() => Accept(application.Id)">Принять</button><button class="btn btn-secondary" type="button" @onclick="() => Reject(application.Id)">Отклонить</button></div>
+                }
+            </article>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+    private string? CurrentUserId;
+    private List<ProjectApplicationDto> Applications = [];
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    protected override async Task OnParametersSetAsync()
+    {
+        var state = await AuthenticationStateTask;
+        CurrentUserId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        await ReloadAsync();
+    }
+    private async Task ReloadAsync()
+    {
+        if (CurrentUserId is null) return;
+        try { Applications = (await TeamFinderService.GetProjectApplicationsAsync(CurrentUserId, ProjectId)).ToList(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+    private async Task Accept(int id) { if (CurrentUserId is null) return; try { await TeamFinderService.AcceptApplicationAsync(CurrentUserId, id); SuccessMessage = "Заявка принята."; await ReloadAsync(); } catch (Exception ex) { ErrorMessage = ex.Message; } }
+    private async Task Reject(int id) { if (CurrentUserId is null) return; try { await TeamFinderService.RejectApplicationAsync(CurrentUserId, id); SuccessMessage = "Заявка отклонена."; await ReloadAsync(); } catch (Exception ex) { ErrorMessage = ex.Message; } }
+    private static string StatusName(SkillBridge.Models.ApplicationStatus status) => status switch { SkillBridge.Models.ApplicationStatus.Pending => "Ожидает", SkillBridge.Models.ApplicationStatus.Accepted => "Принята", SkillBridge.Models.ApplicationStatus.Rejected => "Отклонена", SkillBridge.Models.ApplicationStatus.Withdrawn => "Отменена", _ => status.ToString() };
+}

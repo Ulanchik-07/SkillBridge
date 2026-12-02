@@ -1,0 +1,190 @@
+@page "/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject IDashboardService DashboardService
+@inject ISkillSwapService SkillSwapService
+@inject ITeamFinderService TeamFinderService
+@inject ICareerHubService CareerHubService
+@inject IEmployerService EmployerService
+@inject IPortfolioService PortfolioService
+@inject ISmartMatchService SmartMatchService
+@inject ICareerRoadmapService CareerRoadmapService
+
+<PageTitle>Главная — SkillBridge</PageTitle>
+<section class="welcome-card">
+    <div><h1>Добро пожаловать, @DashboardData.DisplayName</h1><p>Продолжите свой путь от обучения к карьерным возможностям.</p></div>
+    <a class="btn btn-primary" href="/profile">Редактировать профиль</a>
+</section>
+
+<section class="stats-grid" aria-label="Статистика профиля">
+    <article class="card stat-card"><span>Заполненность профиля</span><strong>@DashboardData.ProfileCompleteness%</strong></article>
+    <article class="card stat-card"><span>Мои навыки</span><strong>@DashboardData.SkillCount</strong></article>
+    <article class="card stat-card"><span>Мои проекты</span><strong>@DashboardData.ProjectCount</strong></article>
+    <article class="card stat-card"><span>Мои отклики</span><strong>@DashboardData.ApplicationCount</strong></article>
+    <article class="card stat-card"><span>Заявки на обмен</span><strong>@DashboardData.ExchangeRequestCount</strong></article>
+    <article class="card stat-card"><span>Активные обмены</span><strong>@DashboardData.ActiveExchangeCount</strong></article>
+    <article class="card stat-card"><span>Завершённые обмены</span><strong>@DashboardData.CompletedExchangeCount</strong></article>
+    <article class="card stat-card"><span>Мои команды</span><strong>@TeamStats.MyTeams</strong></article>
+    <article class="card stat-card"><span>Заявки в проекты</span><strong>@TeamStats.ActiveApplications</strong></article>
+    <article class="card stat-card"><span>Мои отклики</span><strong>@CareerStats.AllApplications</strong></article>
+    <article class="card stat-card"><span>Собеседования</span><strong>@CareerStats.InterviewApplications</strong></article>
+    <article class="card stat-card"><span>Избранные вакансии</span><strong>@CareerStats.SavedJobs</strong></article>
+    <article class="card stat-card"><span>Заполненность портфолио</span><strong>@PortfolioStats.PortfolioCompleteness%</strong></article>
+</section>
+
+<div class="dashboard-grid">
+    <div class="dashboard-column">
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Подходящие партнёры</h2><p>Рекомендации SkillSwap по навыкам</p></div><a class="btn btn-secondary btn-small" href="/skillswap">Открыть</a></div>
+            @if (SkillPartners.Count == 0)
+            {
+                <EmptyState IconName="users" Title="Подходящих партнёров пока нет" Description="Добавьте желаемые и профессиональные навыки в профиле." />
+            }
+            else
+            {
+                <div class="recommendations">
+                    @foreach (var partner in SkillPartners)
+                    {
+                        <div class="recommendation-row">
+                            <Avatar Initials="@partner.Initials" />
+                            <div><strong>@partner.DisplayName</strong><small>@partner.Match.TotalScore% совместимости</small></div>
+                            <a class="btn btn-secondary btn-small" href="/users/@partner.Id">Профиль</a>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Рекомендованные проекты</h2><p>Реальные данные TeamFinder</p></div><a class="btn btn-secondary btn-small" href="/teamfinder">Открыть</a></div>
+            @if (TeamProjects.Count == 0)
+            {
+                <EmptyState IconName="users" Title="Проекты пока не найдены" Description="Добавьте навыки в профиль или измените параметры поиска." />
+            }
+            else
+            {
+                <div class="recommendations">
+                    @foreach (var project in TeamProjects)
+                    {
+                        <div class="recommendation-row">
+                            <span class="project-icon">@project.Category[..1]</span>
+                            <div><strong>@project.Title</strong><small>@(project.Match.HasEnoughData ? $"{project.Match.Percentage}% соответствие" : "Недостаточно данных")</small></div>
+                            <a class="btn btn-secondary btn-small" href="/teamfinder/project/@project.Id">Открыть</a>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Рекомендованные вакансии</h2><p>Реальные данные CareerHub</p></div><a class="btn btn-secondary btn-small" href="/careerhub">Открыть</a></div>
+            @if (CareerJobs.Count == 0)
+            {
+                <EmptyState IconName="briefcase" Title="Вакансии не найдены" Description="Добавьте профильные навыки для расчёта соответствия." />
+            }
+            else
+            {
+                <div class="recommendations">
+                    @foreach (var job in CareerJobs)
+                    {
+                        <div class="recommendation-row"><span class="company-logo">@job.CompanyName[..1]</span><div><strong>@job.Title</strong><small>@job.CompanyName · @(job.Match.HasEnoughData ? $"{job.Match.Percentage}% соответствие" : "Недостаточно данных")</small></div><a class="btn btn-secondary btn-small" href="/careerhub/job/@job.Id">Открыть</a></div>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+
+    @code {
+        [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+        private DashboardDto DashboardData { get; set; } = new("Пользователь", 0, 0, 0, 0, 0, 0, 0);
+        private IReadOnlyList<SkillBridge.DTOs.SkillSwapUserDto> SkillPartners { get; set; } = [];
+        private IReadOnlyList<SkillBridge.DTOs.SkillExchangeRequestDto> RecentExchanges { get; set; } = [];
+        private IReadOnlyList<SkillBridge.DTOs.ProjectDto> TeamProjects { get; set; } = [];
+        private SkillBridge.DTOs.TeamFinderStatisticsDto TeamStats { get; set; } = new(0,0,0,0);
+        private IReadOnlyList<SkillBridge.DTOs.JobDto> CareerJobs { get; set; } = [];
+        private SkillBridge.DTOs.CareerHubStatisticsDto CareerStats { get; set; } = new(0,0,0,0);
+        private SkillBridge.DTOs.EmployerStatisticsDto EmployerStats { get; set; } = new(0,0,0,0,0,0,0);
+        private SkillBridge.DTOs.PortfolioStatisticsDto PortfolioStats { get; set; } = new(0,0,0,0,0);
+        private SkillBridge.DTOs.CareerGoalDto? CareerGoal;
+        private SkillBridge.DTOs.CareerRoadmapDto? CareerRoadmap;
+        private SkillBridge.DTOs.SkillGapDto Gap { get; set; } = new(0,0,0,[],[],[],false);
+
+        protected override async Task OnInitializedAsync()
+        {
+            var state = await AuthenticationStateTask;
+            var id = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                DashboardData = await DashboardService.GetAsync(id);
+                SkillPartners = await SkillSwapService.GetRecommendationsAsync(id, 3);
+                var incoming = await SkillSwapService.GetIncomingAsync(id);
+                var outgoing = await SkillSwapService.GetOutgoingAsync(id);
+                RecentExchanges = incoming.Concat(outgoing).OrderByDescending(x => x.CreatedAtUtc).Take(5).ToList();
+                TeamStats = await TeamFinderService.GetStatisticsAsync(id);
+                TeamProjects = (await TeamFinderService.GetProjectsAsync(id, new SkillBridge.DTOs.ProjectFilterDto { SortBy = "match", MinimumMatch = 0 })).Take(3).ToList();
+                CareerJobs = await CareerHubService.GetRecommendationsAsync(id, 3);
+                CareerStats = await CareerHubService.GetStatisticsAsync(id);
+                if (state.User.IsInRole("Employer"))
+                    EmployerStats = await EmployerService.GetStatisticsAsync(id);
+                PortfolioStats = await PortfolioService.GetStatisticsAsync(id);
+                var goals = await SmartMatchService.GetGoalsAsync(id);
+                CareerGoal = goals.FirstOrDefault();
+                if (CareerGoal is not null)
+                {
+                    Gap = await SmartMatchService.AnalyzeGapAsync(id, CareerGoal.Id);
+                    CareerRoadmap = await CareerRoadmapService.GetAsync(id);
+                }
+            }
+        }
+
+        private static string StatusName(SkillBridge.Models.RequestStatus status) => status switch
+        {
+            SkillBridge.Models.RequestStatus.Pending => "Ожидает",
+            SkillBridge.Models.RequestStatus.Accepted => "Принята",
+            SkillBridge.Models.RequestStatus.Rejected => "Отклонена",
+            SkillBridge.Models.RequestStatus.Cancelled => "Отменена",
+            SkillBridge.Models.RequestStatus.Completed => "Завершена",
+            _ => status.ToString()
+        };
+    }
+    <aside class="dashboard-column">
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Smart Match</h2><p>@(CareerGoal?.Name ?? "Цель ещё не выбрана")</p></div><a class="btn btn-secondary btn-small" href="/smart-match">Открыть</a></div>
+            @if (CareerGoal is null)
+            {
+                <EmptyState IconName="grid" Title="Начните персональный путь" Description="Выберите карьерную цель и получите анализ недостающих навыков." />
+            }
+            else
+            {
+                <p><strong>@Gap.Percentage%</strong> соответствие карьерной цели</p>
+                <p>Прогресс Roadmap: <strong>@(CareerRoadmap?.Progress ?? 0)%</strong></p>
+                @if (Gap.MissingSkills.Count > 0) { <p>Недостающие: @string.Join(", ", Gap.MissingSkills)</p> }
+            }
+        </section>
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Быстрые действия</h2></div></div>
+            <div class="quick-actions">
+                <a class="btn btn-secondary" href="/skillswap"><Icon Name="plus" />Навык</a>
+                <a class="btn btn-secondary" href="/teamfinder"><Icon Name="plus" />Проект</a>
+                <a class="btn btn-secondary" href="/teamfinder">Найти команду</a>
+                <a class="btn btn-secondary" href="/careerhub">Найти работу</a>
+            </div>
+        </section>
+        <section class="card dashboard-panel">
+            <div class="section-header"><div><h2>Последняя активность</h2></div></div>
+            @if (RecentExchanges.Count == 0)
+            {
+                <EmptyState IconName="grid" Title="Активности SkillSwap пока нет" Description="Новые заявки и изменения статуса будут отображаться здесь." />
+            }
+            else
+            {
+                <div class="activity-list">
+                    @foreach (var exchange in RecentExchanges)
+                    {
+                        <div class="activity-row"><span class="badge">@StatusName(exchange.Status)</span><p>@exchange.OfferedSkillName ↔ @exchange.RequestedSkillName</p><small>@exchange.CreatedAtUtc.ToLocalTime().ToString("dd.MM HH:mm")</small></div>
+                    }
+                </div>
+            }
+        </section>
+    </aside>
+</div>

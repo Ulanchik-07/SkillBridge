@@ -1,0 +1,41 @@
+@page "/smart-match"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SkillBridge.DTOs
+@using SkillBridge.Interfaces
+@attribute [Authorize]
+@inject AuthenticationStateProvider Authentication
+@inject ISmartMatchService SmartMatchService
+@inject ICareerRoadmapService RoadmapService
+
+<PageTitle>Smart Match — твой персональный путь развития</PageTitle>
+<section class="module-header"><span class="badge">Smart Match</span><h1>Smart Match — твой персональный путь развития</h1><p>Узнай, какие возможности соответствуют твоим навыкам и чему стоит научиться дальше.</p></section>
+@if (!string.IsNullOrWhiteSpace(ErrorMessage)) { <div class="skillswap-alert error">@ErrorMessage</div> }
+<div class="profile-grid">
+    <section class="card profile-panel">
+        <div class="section-header"><div><h2>Карьерная цель</h2></div></div>
+        <div class="profile-fields"><div class="form-group"><label>Цель</label><select class="form-control" @bind="GoalName"><option value="">Выберите цель</option><option>C# Developer</option><option>Backend Developer</option><option>Frontend Developer</option><option>Full-Stack Developer</option><option>UI/UX Designer</option><option>Data Analyst</option><option>Cybersecurity Specialist</option><option>Project Manager</option><option>Marketing Specialist</option></select></div><div class="form-group"><label>Связанная вакансия (необязательно)</label><input type="number" class="form-control" @bind="SourceJobId" placeholder="ID вакансии" /></div></div>
+        <div class="request-actions"><button class="btn btn-primary" type="button" @onclick="SaveGoal">Сохранить цель</button>@if(Match.Goal is not null){<button class="btn btn-secondary" type="button" @onclick="DeleteGoal">Удалить цель</button>}</div>
+        @if(Match.Goal is null){<EmptyState IconName="briefcase" Title="Карьерная цель не выбрана" Description="Выберите цель, чтобы увидеть реальный Skill Gap."/>}
+        else{
+            <h2>Анализ навыков</h2>
+            @if(Match.Gap.HasEnoughData){<div class="project-match"><strong>@Match.Gap.Percentage%</strong><small>@Match.Gap.MatchedCount из @Match.Gap.RequiredCount навыков освоено</small></div><div class="progress"><span style="width:@Match.Gap.Percentage%"></span></div><h3>Освоенные: @string.Join(", ",Match.Gap.MatchedSkills)</h3><h3>Недостающие: @string.Join(", ",Match.Gap.MissingSkills)</h3>}else{<p>Недостаточно данных для оценки.</p>}
+        }
+    </section>
+    <aside class="profile-side">
+        <section class="card profile-panel"><div class="section-header"><h2>Партнёры SkillSwap</h2></div>@foreach(var partner in Match.Partners){<div class="recommendation-row"><Avatar Initials="@partner.Initials"/><div><strong>@partner.DisplayName</strong><small>@partner.Match.TotalScore% совместимости</small></div><a class="btn btn-secondary btn-small" href="/users/@partner.Id">Профиль</a></div>}</section>
+        <section class="card profile-panel"><div class="section-header"><h2>Проекты TeamFinder</h2></div>@foreach(var project in Match.Projects){<div class="recommendation-row"><div><strong>@project.Title</strong><small>@project.Match.Percentage% соответствие</small></div><a class="btn btn-secondary btn-small" href="/teamfinder/project/@project.Id">Открыть</a></div>}</section>
+        <section class="card profile-panel"><div class="section-header"><h2>Вакансии CareerHub</h2></div>@foreach(var job in Match.Jobs){<div class="recommendation-row"><div><strong>@job.Title</strong><small>@job.Match.Percentage% соответствие</small></div><a class="btn btn-secondary btn-small" href="/careerhub/job/@job.Id">Открыть</a></div>}</section>
+    </aside>
+</div>
+@if(Roadmap is not null){<section class="card profile-panel roadmap"><div class="section-header"><div><h2>Career Roadmap</h2><p>Прогресс @Roadmap.Progress%</p></div></div><div class="progress"><span style="width:@Roadmap.Progress%"></span></div><div class="roadmap-list">@foreach(var step in Roadmap.Steps){<article class="roadmap-step"><span class="step-number">@step.Order</span><div><strong>@step.Title</strong><p>@step.Description</p></div>@if(step.IsVerifiedByPlatform){<span class="badge">Подтверждено платформой</span>}else{<button class="btn btn-secondary btn-small" type="button" @onclick="()=>CompleteStep(step.Id)">Отметить выполненным</button>}</article>}</div></section>}
+
+@code{
+ [CascadingParameter]private Task<AuthenticationState>AuthenticationStateTask{get;set;}=default!;
+ private string?UserId;private string GoalName="";private int?SourceJobId;private string?ErrorMessage;private SmartMatchDto Match=new(null,new SkillGapDto(0,0,0,[],[],[],false),[],[],[]);private CareerRoadmapDto?Roadmap;
+ protected override async Task OnInitializedAsync(){var state=await AuthenticationStateTask;UserId=state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;if(UserId is null)return;await ReloadAsync();}
+ private async Task ReloadAsync(){if(UserId is null)return;try{Match=await SmartMatchService.GetSmartMatchAsync(UserId);if(Match.Goal is not null)GoalName=Match.Goal.Name;Roadmap=await RoadmapService.GetAsync(UserId);}catch(Exception ex){ErrorMessage=ex.Message;}}
+ private async Task SaveGoal(){if(UserId is null||string.IsNullOrWhiteSpace(GoalName))return;try{await SmartMatchService.SetGoalAsync(UserId,GoalName,SourceJobId);await ReloadAsync();}catch(Exception ex){ErrorMessage=ex.Message;}}
+ private async Task DeleteGoal(){if(UserId is null||Match.Goal is null)return;try{await SmartMatchService.DeleteGoalAsync(UserId,Match.Goal.Id);GoalName="";await ReloadAsync();}catch(Exception ex){ErrorMessage=ex.Message;}}
+ private async Task CompleteStep(int id){if(UserId is null)return;try{await RoadmapService.UpdateStepAsync(UserId,id,SkillBridge.Models.RoadmapStepStatus.Completed,true);await ReloadAsync();}catch(Exception ex){ErrorMessage=ex.Message;}}
+}
